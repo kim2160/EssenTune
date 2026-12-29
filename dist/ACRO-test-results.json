@@ -1,0 +1,308 @@
+{
+  "archive": "ACRO-Tune.zip",
+  "script": "TUNE.lua",
+  "environment": "EdgeTX 2.12.6 PC simulation with mock Betaflight 4.5.1",
+  "scope": "No physical RF, flight controller or persistent hardware flash tested",
+  "boards": {
+    "pa01": {
+      "size": [
+        320,
+        240
+      ],
+      "themes": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
+      ],
+      "widget": true,
+      "keys": true,
+      "touch": false,
+      "identical_frames": 126,
+      "release_native_crsf": true,
+      "editable_fields": 98,
+      "restore_slots": 5,
+      "tool_sha256": "f6c1234732d7611a6608c911ecf33df0a5d65734be32e2c1a5129026447b8ba0"
+    },
+    "v15": {
+      "size": [
+        480,
+        272
+      ],
+      "themes": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
+      ],
+      "widget": true,
+      "keys": true,
+      "touch": true,
+      "identical_frames": 126,
+      "release_native_crsf": true,
+      "editable_fields": 98,
+      "restore_slots": 5,
+      "tool_sha256": "f6c1234732d7611a6608c911ecf33df0a5d65734be32e2c1a5129026447b8ba0"
+    },
+    "tx16s": {
+      "size": [
+        480,
+        272
+      ],
+      "themes": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
+      ],
+      "widget": true,
+      "keys": true,
+      "touch": true,
+      "identical_frames": 126,
+      "release_native_crsf": true,
+      "editable_fields": 98,
+      "restore_slots": 5,
+      "tool_sha256": "f6c1234732d7611a6608c911ecf33df0a5d65734be32e2c1a5129026447b8ba0"
+    },
+    "t15": {
+      "size": [
+        480,
+        320
+      ],
+      "themes": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
+      ],
+      "widget": true,
+      "keys": true,
+      "touch": true,
+      "identical_frames": 126,
+      "release_native_crsf": true,
+      "editable_fields": 98,
+      "restore_slots": 5,
+      "tool_sha256": "f6c1234732d7611a6608c911ecf33df0a5d65734be32e2c1a5129026447b8ba0"
+    },
+    "t15pro": {
+      "size": [
+        480,
+        320
+      ],
+      "themes": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
+      ],
+      "widget": true,
+      "keys": true,
+      "touch": true,
+      "identical_frames": 126,
+      "release_native_crsf": true,
+      "editable_fields": 98,
+      "restore_slots": 5,
+      "tool_sha256": "f6c1234732d7611a6608c911ecf33df0a5d65734be32e2c1a5129026447b8ba0"
+    },
+    "t15h7": {
+      "size": [
+        480,
+        320
+      ],
+      "themes": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
+      ],
+      "widget": true,
+      "keys": true,
+      "touch": true,
+      "identical_frames": 126,
+      "release_native_crsf": true,
+      "editable_fields": 98,
+      "restore_slots": 5,
+      "tool_sha256": "f6c1234732d7611a6608c911ecf33df0a5d65734be32e2c1a5129026447b8ba0"
+    },
+    "t22": {
+      "size": [
+        480,
+        320
+      ],
+      "themes": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
+      ],
+      "widget": true,
+      "keys": true,
+      "touch": true,
+      "identical_frames": 126,
+      "release_native_crsf": true,
+      "editable_fields": 98,
+      "restore_slots": 5,
+      "tool_sha256": "f6c1234732d7611a6608c911ecf33df0a5d65734be32e2c1a5129026447b8ba0"
+    },
+    "gx15": {
+      "size": [
+        480,
+        320
+      ],
+      "themes": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
+      ],
+      "widget": true,
+      "keys": true,
+      "touch": true,
+      "identical_frames": 126,
+      "release_native_crsf": true,
+      "editable_fields": 98,
+      "restore_slots": 5,
+      "tool_sha256": "f6c1234732d7611a6608c911ecf33df0a5d65734be32e2c1a5129026447b8ba0"
+    },
+    "tx15": {
+      "size": [
+        480,
+        320
+      ],
+      "themes": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
+      ],
+      "widget": true,
+      "keys": true,
+      "touch": true,
+      "identical_frames": 126,
+      "release_native_crsf": true,
+      "editable_fields": 98,
+      "restore_slots": 5,
+      "tool_sha256": "f6c1234732d7611a6608c911ecf33df0a5d65734be32e2c1a5129026447b8ba0"
+    },
+    "tx16smk3": {
+      "size": [
+        800,
+        480
+      ],
+      "themes": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
+      ],
+      "widget": true,
+      "keys": true,
+      "touch": true,
+      "identical_frames": 126,
+      "release_native_crsf": true,
+      "editable_fields": 98,
+      "restore_slots": 5,
+      "tool_sha256": "f6c1234732d7611a6608c911ecf33df0a5d65734be32e2c1a5129026447b8ba0"
+    }
+  }
+}

@@ -1,0 +1,9 @@
+* text=auto eol=lf
+*.lua text eol=lf
+*.ps1 text eol=crlf
+*.zip binary
+*.png binary
+dist/*.html linguist-generated=true
+dist/*.lua linguist-generated=true
+dist/WIDGETS/** linguist-generated=true
+pa01/dist/** linguist-generated=true

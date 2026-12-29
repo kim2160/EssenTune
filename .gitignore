@@ -1,0 +1,17 @@
+tests/out/
+pa01/tests/out/
+ports/out/
+__pycache__/
+/.venv/
+/build/
+/upstream/
+# Optional descriptive copies for local use. Publish the short SD names.
+/dist/ACRO_320x240_*.lua
+/dist/ACRO_320x240_*.zip
+# Do not publish personal radio files, virtual SDs or binaries.
+/ACRO/
+*.luac
+*.exe
+*.obj
+*.raw
+*.log
