@@ -1,8 +1,8 @@
--- toolName = TNS|Betaflight Tuner|TNE
+-- toolName = TNS|EssenTune|TNE
 -- SPDX-License-Identifier: GPL-3.0-only
--- Betaflight Tuner by kim2160. Independent color UI based on the Betaflight
+-- EssenTune by kim2160. Independent color UI based on the Betaflight
 -- TX Lua Scripts 1.8.0 project and Betaflight 4.5.1. See NOTICE.md.
--- https://github.com/kim2160/edgetx_betaflight_tuner_colorlcd
+-- https://github.com/kim2160/EssenTune
 local LOGO = "ACRO"  -- Default only. Choose any four A-Z letters in Appearance.
 local THEME = 11     -- Pick 1 to 14. Use PAGE or tap the logo to cycle.
 

@@ -25,9 +25,8 @@ GROUPS = {
     (480,272): ("V15", "TX16S", "TX16SMKII"),
     (800,480): ("TX16SMK3",),
 }
-MODEL_NAME = "BF-Tuner_" + "_".join("%dx%d_" % size + "_".join(models) for size, models in GROUPS.items())
-TOOL = DIST / "TUNE.lua"
-ARCHIVE = DIST / "BF-Tuner.zip"
+MODEL_NAME = "EssenTune_" + "_".join("%dx%d_" % size + "_".join(models) for size, models in GROUPS.items())
+TOOL = DIST / "ESSENTUNE.lua"
 WIDGET = DIST/"WIDGETS"/"ACRO"/"main.lua"
 
 
@@ -52,3 +51,21 @@ def universal():
         "end",
         read(src/"main.lua"),
     ])
+
+
+def build_bytes(file):
+    if file == TOOL:
+        source = universal()
+    elif file == WIDGET:
+        source = "local tele={}\n" + scripts(HERE.parent / "src", "telemetry widget")
+    else:
+        raise ValueError(f"Unknown Lua target: {file}")
+    return (source + "\n").encode("ascii")
+
+
+def verified_bytes(file):
+    """Run tests against the actual download and reject stale generated files."""
+    code = file.read_bytes()
+    if code != build_bytes(file):
+        raise RuntimeError(f"{file} differs from source. Run python build.py first.")
+    return code

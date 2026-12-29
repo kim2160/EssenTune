@@ -2,9 +2,8 @@
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
-from zipfile import ZipFile
 
-from bundle import ARCHIVE, HERE, TOOL, read
+from bundle import HERE, TOOL, read, verified_bytes
 from matrix import OUT, PEER
 from native import execute
 
@@ -23,8 +22,7 @@ assert(requests==7 and #writes==0)
 capture("home")
 assert(tool.run(EVT_VIRTUAL_EXIT)==1)
 """
-    with ZipFile(ARCHIVE) as z:
-        assert z.read("SCRIPTS/TOOLS/TUNE.lua") == TOOL.read_bytes()
+    verified_bytes(TOOL)
     output = OUT / "themes"
     output.mkdir(exist_ok=True, parents=True)
     names = read(HERE.parent / "src/design.lua").split("local names={")[1].split("}")[0]

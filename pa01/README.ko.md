@@ -1,6 +1,6 @@
-# Betaflight Tuner · FlySky PA01
+# EssenTune · FlySky PA01
 
-기체 연결에는 [전 기종 통합 SD 설치본](https://github.com/kim2160/edgetx_betaflight_tuner_colorlcd/releases/download/v0.1.0-beta.1/BF-Tuner.zip) 또는 [통합 Lua 단일 파일](../dist/TUNE.lua)을 사용합니다. 320×240 화면을 감지하면 휠과 버튼으로 기체 설정 변경, 저장, 백업 5개와 복구를 조작할 수 있습니다. [설치·연결·안전 안내](../README.ko.md)와 [실행 화면 비교](../dist/BF-Tuner-Radios.html)를 참고하세요. ELRS·CRSF 텔레메트리와 MSP가 필요합니다. 시뮬레이터로 검증했고 실제 RF 전송과 FC 영구 저장은 미확인입니다.
+기체 연결에는 [ESSENTUNE.lua](https://github.com/kim2160/EssenTune/releases/download/v0.1.0-beta.2/ESSENTUNE.lua) 한 파일만 필요합니다. 조종기의 `/SCRIPTS/TOOLS/ESSENTUNE.lua` 경로에 복사하세요. 320×240 화면을 감지하면 휠과 버튼으로 기체 설정 변경, 저장, 백업 5개와 복구를 조작할 수 있습니다. [설치·연결·안전 안내](../README.ko.md)와 [실행 화면 비교](../dist/EssenTune-Radios.html)를 참고하세요. ELRS·CRSF 텔레메트리와 MSP가 필요합니다. 시뮬레이터로 검증했고 실제 RF 전송과 FC 영구 저장은 미확인입니다.
 
 ## PA01 오프라인 데모
 
@@ -10,7 +10,7 @@
 
 ## 휠과 버튼
 
-조종기에서 확인하려면 SD 카드의 `/SCRIPTS/TOOLS/PADEMO.lua`로 복사한 뒤 Tools에서 BF Tuner Demo를 엽니다. 실물 PA01에서의 작동은 미검증입니다.
+조종기에서 확인하려면 SD 카드의 `/SCRIPTS/TOOLS/PADEMO.lua`로 복사한 뒤 Tools에서 EssenTune Demo를 엽니다. 실물 PA01에서의 작동은 미검증입니다.
 
 | 화면 | 동작 |
 |---|---|

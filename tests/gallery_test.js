@@ -5,10 +5,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const html = fs.readFileSync(path.join(__dirname, '../dist/BF-Tuner-Preview.html'), 'utf8');
+const html = fs.readFileSync(path.join(__dirname, '../dist/EssenTune-Preview.html'), 'utf8');
 const ids = Array.from(html.split('<script>')[0].matchAll(/\bid="([^"]+)"/g), m => m[1]);
 const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
-if (!script) throw Error('Missing preview script. Regenerate BF-Tuner-Preview.html.');
+if (!script) throw Error('Missing preview script. Regenerate EssenTune-Preview.html.');
 
 // Keep all the event callbacks and DOM objects inside the fresh VM context.
 function installDOM(ids) {
@@ -185,7 +185,7 @@ function testPreview() {
 }
 
 const source = "'use strict';\n(" + installDOM + ')(' + JSON.stringify(ids) + ');\n' + script + '\n;(' + testPreview + ')();';
-const test = new vm.Script(source, {filename: 'BF-Tuner-Preview.html', displayErrors: false});
+const test = new vm.Script(source, {filename: 'EssenTune-Preview.html', displayErrors: false});
 for (const initialHash of ['', '#theme=12']) {
   console.log(test.runInNewContext({initialHash}, {
     timeout: 5000, displayErrors: false, contextCodeGeneration: {strings: false, wasm: false},

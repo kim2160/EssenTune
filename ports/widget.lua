@@ -1,4 +1,4 @@
-assert(tool.name=="ACRO" and tool.translate(tool.name,"KO")=="BF Telemetry")
+assert(tool.name=="ACRO" and tool.translate(tool.name,"KO")=="EssenTune")
 local now=0
 function getTime() return now end
 function crossfireTelemetryPush() error("Widget attempted MSP TX") end

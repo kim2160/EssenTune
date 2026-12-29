@@ -1,4 +1,4 @@
-// T22 simulator fixture for Betaflight Tuner and its widget.
+// T22 simulator fixture for EssenTune and its widget.
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -105,10 +105,10 @@ class Acro : public EdgeTxTest {
     luaRegisterLibraries(L);
     lua_register(L,"capture",capture);
     lua_register(L,"nativeFM",nativeFM);
-    const char *script = "/SCRIPTS/TOOLS/TUNE.lua";
+    const char *script = "/SCRIPTS/TOOLS/ESSENTUNE.lua";
     char name[RADIO_TOOL_NAME_MAXLEN+1] = {};
     ASSERT_TRUE(readToolName(name, script));
-    ASSERT_STREQ(name, "Betaflight Tuner");
+    ASSERT_STREQ(name, "EssenTune");
     ASSERT_EQ(luaLoadScriptFileToState(L, script, "T"), SCRIPT_OK);
     ASSERT_EQ(lua_pcall(L, 0, 1, 0), LUA_OK) << lua_tostring(L,-1);
     lua_setglobal(L, "tool");

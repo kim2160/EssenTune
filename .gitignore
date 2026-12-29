@@ -6,10 +6,8 @@ __pycache__/
 /build/
 /upstream/
 # Optional descriptive copies for local use. Publish the short SD names.
-/dist/ACRO_320x240_*.lua
-/dist/ACRO_320x240_*.zip
-/dist/BF-Tuner_320x240_*.lua
-/dist/BF-Tuner_320x240_*.zip
+/dist/*_320x240_*.lua
+/dist/*.zip
 # Do not publish personal radio files, virtual SDs or binaries.
 /ACRO/
 *.luac

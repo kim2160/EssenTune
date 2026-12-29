@@ -1,4 +1,4 @@
-"""Run TUNE.lua scenarios on the local, headless EdgeTX T22 native test build."""
+"""Run ESSENTUNE.lua scenarios on the local, headless EdgeTX T22 native test build."""
 import argparse
 import csv
 from pathlib import Path
@@ -35,9 +35,9 @@ def run(tool, scenario, release=False, theme=None):
         sd = work / "sd" / "SCRIPTS" / "TOOLS"
         sd.mkdir(parents=True)
         if release:
-            shutil.copyfile(tool, sd / "TUNE.lua")
+            shutil.copyfile(tool, sd / "ESSENTUNE.lua")
         else:
-            (sd / "TUNE.lua").write_text(source.replace(marker,replacement,1),encoding="utf-8")
+            (sd / "ESSENTUNE.lua").write_text(source.replace(marker,replacement,1),encoding="utf-8")
         test = scenario.read_text(encoding="utf-8-sig")
         if theme:
             # Give each process a private card. The installed tool loads the

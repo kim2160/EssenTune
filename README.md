@@ -1,8 +1,12 @@
-# EdgeTX Betaflight Tuner for Color LCDs
+# EssenTune
 
-[한국어 안내](README.ko.md) · [Releases](https://github.com/kim2160/edgetx_betaflight_tuner_colorlcd/releases) · [Download ZIP](https://github.com/kim2160/edgetx_betaflight_tuner_colorlcd/releases/download/v0.1.0-beta.1/BF-Tuner.zip) · [Download TUNE.lua](https://github.com/kim2160/edgetx_betaflight_tuner_colorlcd/releases/download/v0.1.0-beta.1/TUNE.lua) · [14 themes](#14-themes)
+**Essential tuning, right on your radio.**
 
-This project started with the official [Betaflight TX Lua Scripts 1.8.0](https://github.com/betaflight/betaflight-tx-lua-scripts/releases/tag/1.8.0). We used its settings and MSP communication as a starting point and built a new interface for color radios. You can compare all three axes, see the original value beside each edit, review changes together and keep a separate set of backups for each aircraft.
+Adjust Betaflight settings from a color EdgeTX radio using touch, the wheel or buttons.
+
+[한국어 안내](README.ko.md) · [Releases](https://github.com/kim2160/EssenTune/releases) · [Download ESSENTUNE.lua](https://github.com/kim2160/EssenTune/releases/download/v0.1.0-beta.2/ESSENTUNE.lua) · [14 themes](#14-themes)
+
+EssenTune started with the official [Betaflight TX Lua Scripts 1.8.0](https://github.com/betaflight/betaflight-tx-lua-scripts/releases/tag/1.8.0). We used its settings and MSP communication as a starting point and built a new interface for color radios. You can compare all three axes, see the original value beside each edit, review changes together and keep a separate set of backups for each aircraft.
 
 | Home · V-Fin | PID gains · V-Fin |
 |:---:|:---:|
@@ -35,15 +39,15 @@ The tool requires **Betaflight 4.5.x, MSP API 1.46** and an ExpressLRS or Crossf
 
 The same Lua file selects the layout at startup. TX16S and Mark II share a simulator target. On PA01, check which radio module is installed. An AFHDS 3 or 4-in-1 link alone cannot carry this tool's MSP requests.
 
-[Compare the four display sizes](dist/BF-Tuner-Radios.png) · [Download the offline theme gallery](https://github.com/kim2160/edgetx_betaflight_tuner_colorlcd/raw/refs/heads/main/dist/BF-Tuner-Radios.html) · [Interactive T22 preview](https://github.com/kim2160/edgetx_betaflight_tuner_colorlcd/raw/refs/heads/main/dist/BF-Tuner-Preview.html)
+[Compare the four display sizes](dist/EssenTune-Radios.png) · [Download the offline theme gallery](https://github.com/kim2160/EssenTune/raw/refs/heads/main/dist/EssenTune-Radios.html) · [Interactive T22 preview](https://github.com/kim2160/EssenTune/raw/refs/heads/main/dist/EssenTune-Preview.html)
 
 The screenshots are native EdgeTX simulator captures with sample data. Save the HTML previews locally and open them in a browser. They use captured screens and do not connect to a flight controller.
 
 ## Install and try it
 
-1. Unzip [BF-Tuner.zip](dist/BF-Tuner.zip). Merge `SCRIPTS` and `WIDGETS` into the root of the radio's active storage. Keep your [existing settings and backups](docs/testing.md#storage-compatibility). For the tool alone, install [TUNE.lua](dist/TUNE.lua) at `/SCRIPTS/TOOLS/TUNE.lua`. Keep only one copy.
+1. Download [**ESSENTUNE.lua**](https://github.com/kim2160/EssenTune/releases/download/v0.1.0-beta.2/ESSENTUNE.lua) and copy it to `/SCRIPTS/TOOLS/ESSENTUNE.lua` on your radio. This is the only file you need.
 2. With the aircraft disarmed, discover telemetry sensors in the model's **Telemetry** menu. Check for **FM**. The tool waits for a stable disarmed flight mode before displaying settings.
-3. Open **SYS → Tools → Betaflight Tuner**. Check the aircraft and the link in **Status**. A blank or unavailable craft name appears as `CRAFT_NAME`. Backups use the FC's unique ID.
+3. Open **SYS → Tools → EssenTune**. Check the aircraft and the link in **Status**. A blank or unavailable craft name appears as `CRAFT_NAME`. Backups use the FC's unique ID.
 4. Try **Back up → Custom 1** first. To edit a value, tap it or turn the wheel and press **ENT**. **Done** updates the draft. **Review → Save to FC** requests a write. Cancel remains the default.
 5. Keep power and the radio link stable. After saving, power-cycle the FC and verify the settings in Configurator. If a write is interrupted or verification fails, check the aircraft before doing anything else. A command may already have taken effect.
 
@@ -65,7 +69,7 @@ The screenshots are native EdgeTX simulator captures with sample data. Save the 
 
 Only editable **PID, advanced PID, rate and filter values** can be restored. Keep a full Configurator backup for slider positions, profile selection, OSD, VTX and other FC settings. Keep both the A and B files together when moving backups to another radio.
 
-When the tool detects arming, failsafe, missing flight mode or link loss, it stops queuing configuration requests. This cannot prevent arming or recall commands already sent. [EdgeTX standalone tools](https://luadoc.edgetx.org/latest/api-overview/script-types/one-time-scripts/) pause other Lua scripts, and the color firmware also pauses home widget refresh. **Close Tools before flight.** For passive telemetry, add the optional **BF Telemetry** widget to a home screen. It uses the EdgeTX model name and sends no MSP requests.
+When the tool detects arming, failsafe, missing flight mode or link loss, it stops queuing configuration requests. This cannot prevent arming or recall commands already sent. [EdgeTX standalone tools](https://luadoc.edgetx.org/latest/api-overview/script-types/one-time-scripts/) pause other Lua scripts, and the color firmware also pauses home widget refresh. **Close Tools before flight.**
 
 ## 14 themes
 
@@ -77,7 +81,7 @@ Each home screen below uses a different sample logo. [Open the full-size compari
 
 ## Build and verification
 
-Run `python build.py` with Python 3.12 to assemble the two Lua files and SD archive. The optional `--model-names` flag also exports copies with all supported models in the filenames. See [simulator setup and tests](docs/testing.md) and [per-board results](dist/BF-Tuner-test-results.json).
+Run `python build.py` with Python 3.12 to build `dist/ESSENTUNE.lua`. The optional `--model-names` flag creates a second copy with the supported model names in its filename. See [simulator setup and tests](docs/testing.md) and [per-board results](dist/EssenTune-test-results.json).
 
 The simulator suite covers 140 wheel/button combinations, 126 touch combinations and 1,260 screen comparisons. A [regression test](ports/filters.py) saves all four dynamic filter limits at zero, reopens the tool and checks both Original and Previous restores byte for byte.
 
@@ -85,4 +89,4 @@ The simulator suite covers 140 wheel/button combinations, 126 touch combinations
 
 Thank you to the [Betaflight TX Lua Scripts](https://github.com/betaflight/betaflight-tx-lua-scripts), [Betaflight](https://github.com/betaflight/betaflight/tree/4.5.1), Cleanflight and [EdgeTX](https://github.com/EdgeTX/edgetx/tree/v2.12.6) contributors. The Betaflight Configurator PID, OSD and VTX screens informed how the controls are grouped.
 
-Betaflight Tuner is an independent community project released under the [GNU GPL v3.0](LICENSE). See [NOTICE](NOTICE.md) for the original projects, source references and changes.
+EssenTune is an independent community project released under the [GNU GPL v3.0](LICENSE). See [NOTICE](NOTICE.md) for the original projects, source references and changes.

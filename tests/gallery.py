@@ -7,7 +7,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "out"
-DEST = HERE.parent / "dist" / "BF-Tuner-Preview.html"
+DEST = HERE.parent / "dist" / "EssenTune-Preview.html"
 THEMES = ["Pulse", "Swiss", "Apex", "Orbit", "Terrain", "Blueprint", "Sorbet",
           "Alloy", "Dusk", "Black Dial", "Hot Pink", "V-Fin", "Brick", "Violet Sync"]
 PAGES = ["홈", "Status", "Profiles", "Rates", "Tuning", "VTX", "OSD", "PIDs",
@@ -62,7 +62,7 @@ def bundle():
 HTML = r"""<!doctype html>
 <html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Betaflight Tuner · T22 화면 미리보기</title>
+<title>EssenTune · T22 화면 미리보기</title>
 <style>
 *{box-sizing:border-box}
 :root{color-scheme:dark;--pink:#ff85bd;--line:#303036;--soft:#aaaab6}
@@ -129,7 +129,7 @@ h1{font-size:19px;white-space:nowrap}.meta{font-size:10px;text-align:right}.capt
 }
 </style></head><body>
 <main>
-<header><div class="group"><div class="logo" aria-hidden="true">BF</div><h1>Betaflight <span>Tuner</span></h1></div>
+<header><div class="group"><div class="logo" aria-hidden="true">ET</div><h1>Essen<span>Tune</span></h1></div>
 <div class="meta">T22 SIMULATOR &nbsp; / &nbsp; 480 × 320</div></header>
 <div class="layout"><section aria-label="화면 미리보기">
 <div class="bar">

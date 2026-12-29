@@ -45,7 +45,7 @@ art = [compact_glyph(name, encoded) for name, encoded in re.findall(r"(\w+)=\[==
        if len(name)==1 or name in {"profiles","rates","tuning","filter","pid","osd","vtx"}]
 assert len(art)==33
 source = [
-    "-- toolName = TNS|BF Tuner Demo|TNE",
+    "-- toolName = TNS|EssenTune Demo|TNE",
     "-- FlySky PA01 / 320x240. Interface demo with local sample values only.",
     'local letter="ACRO"',
     "local scaledLCD=false",

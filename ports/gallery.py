@@ -87,9 +87,9 @@ def overview():
 
     draw.rectangle((0,0,width,104),fill=ink)
     draw.rectangle((46,24,102,80),fill="#FFCE38")
-    text(74,50,"BF",30,"segoeuib",anchor="mm")
-    text(123,50,"Betaflight Tuner",39,"segoeuib","white")
-    text(458,54,"조종기별 화면 비교",24,"malgunbd","#D5E3FE")
+    text(74,50,"ET",30,"segoeuib",anchor="mm")
+    text(123,50,"EssenTune",39,"segoeuib","white")
+    text(345,54,"조종기별 화면 비교",24,"malgunbd","#D5E3FE")
     text(1408,50,"THEME  12    /    V-FIN",21,"consolab","#FFCE38","rm")
     text(48,134,"조종기와 해상도",17,"malgunbd",soft)
     text(543,134,"홈",18,"malgunbd",soft,"mm")
@@ -116,13 +116,13 @@ def overview():
     draw.line((42,y,width-42,y),fill=line,width=1)
     text(48,y+30,"EdgeTX 시뮬레이터와 가상 FC로 캡처한 화면입니다. 비교를 위해 크기를 조정했습니다.",16,"malgun",soft)
     text(1408,y+30,"BETAFLIGHT  4.5.1    /    MSP  1.46",16,"consolab",soft,"rm")
-    page.save(DIST / "BF-Tuner-Radios.png")
+    page.save(DIST / "EssenTune-Radios.png")
 
 
 HTML = r"""<!doctype html>
 <html lang="ko"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Betaflight Tuner · 조종기별 화면 비교</title>
+<title>EssenTune · 조종기별 화면 비교</title>
 <style>
 *{box-sizing:border-box}
 :root{--ink:#13223c;--blue:#1f51cb;--muted:#55667e;--line:#cdd5e1;--light:#e8efff}
@@ -209,8 +209,8 @@ footer b{color:var(--ink)}
 }
 </style></head>
 <body>
-<header><div class="wrap"><div class="mark" aria-hidden="true">BF</div>
-<h1>Betaflight Tuner</h1><span class="title">조종기별 화면 비교</span>
+<header><div class="wrap"><div class="mark" aria-hidden="true">ET</div>
+<h1>EssenTune</h1><span class="title">조종기별 화면 비교</span>
 <span class="meta">EDGETX &nbsp; / &nbsp; OFFLINE</span></div></header>
 <main class="wrap">
 <nav id="radios" aria-label="조종기 선택"></nav>
@@ -338,6 +338,6 @@ render();
 if __name__=="__main__":
     DIST.mkdir(exist_ok=True)
     data = json.dumps(bundle(), ensure_ascii=False, separators=(",",":"))
-    (DIST / "BF-Tuner-Radios.html").write_text(HTML.replace("__BUNDLE__", data), encoding="utf8")
+    (DIST / "EssenTune-Radios.html").write_text(HTML.replace("__BUNDLE__", data), encoding="utf8")
     overview()
-    print("Built BF-Tuner-Radios.html and BF-Tuner-Radios.png from", len(RADIOS)*14*len(STEMS), "native captures.")
+    print("Built EssenTune-Radios.html and EssenTune-Radios.png from", len(RADIOS)*14*len(STEMS), "native captures.")

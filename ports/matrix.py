@@ -1,13 +1,12 @@
-"""Validate the distributed archives on native EdgeTX boards using isolated virtual SD cards."""
+"""Validate the standalone Lua on native EdgeTX boards using isolated virtual SD cards."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from hashlib import sha256
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from zipfile import ZipFile
 
-from bundle import ARCHIVE, TOOL, WIDGET, HERE, DIST, GROUPS, read, replace
+from bundle import TOOL, WIDGET, HERE, DIST, GROUPS, read, replace, verified_bytes
 from native import compile_board, execute, SIZES
 
 OUT = HERE / "out"
@@ -52,21 +51,15 @@ def check(model, theme, code):
     return len(retail)
 
 
-def prepare(model):
+def prepare(model, widget):
     compile_board(model)
     size = SIZES[model]
     (OUT/model).mkdir(parents=True,exist_ok=True)
     assert any(m.lower()==model for m in GROUPS[size])
-    with ZipFile(ARCHIVE) as archive:
-        assert archive.testzip() is None
-        tool = archive.read("SCRIPTS/TOOLS/TUNE.lua")
-        widget = archive.read("WIDGETS/ACRO/main.lua")
-        assert tool==TOOL.read_bytes() and widget==WIDGET.read_bytes()
     # The tool runner checks for a menu name before Lua loads the widget.
-    frames = run(model,b"-- toolName = TNS|Betaflight Tuner|TNE\n"+widget,"widget")
+    frames = run(model,b"-- toolName = TNS|EssenTune|TNE\n"+widget,"widget")
     for k,frame in frames.items():
         (OUT/model/(k+".raw")).write_bytes(frame)
-    return tool
 
 
 def main():
@@ -75,10 +68,12 @@ def main():
     parser.add_argument("--themes", type=int, nargs="+", choices=range(1,15), default=list(range(1,15)))
     parser.add_argument("-j", type=int, default=5)
     args = parser.parse_args()
-    tools = {model:prepare(model) for model in args.models}
+    tool, widget = verified_bytes(TOOL), verified_bytes(WIDGET)
+    for model in args.models:
+        prepare(model, widget)
     result = {}
     with ThreadPoolExecutor(max_workers=args.j) as workers:
-        tasks = {workers.submit(check,m,t,c):(m,t) for t in args.themes for m,c in tools.items()}
+        tasks = {workers.submit(check,m,t,tool):(m,t) for t in args.themes for m in args.models}
         for job in as_completed(tasks):
             model,theme = tasks[job]
             if job.exception():
@@ -90,16 +85,16 @@ def main():
             print("PASS",model,theme,"keys, release CRSF, %d LCD pairs"%num,
                   "+ touch" if model!="pa01" else "",flush=True)
     print("PASS",len(tasks),"button and wheel;",sum(m!="pa01" for m,t in tasks.values()),
-          "touch;",len(tasks)*len(COMMON),"frame comparisons;",len(tools),"widgets")
+          "touch;",len(tasks)*len(COMMON),"frame comparisons;",len(args.models),"widgets")
     if set(args.models)==set(SIZES) and set(args.themes)==set(range(1,15)):
-        report = {"archive":ARCHIVE.name, "script":TOOL.name,
+        report = {"script":TOOL.name,
                   "environment":"EdgeTX 2.12.6 PC simulation with mock Betaflight 4.5.1",
                   "scope":"No physical RF, flight controller or persistent hardware flash tested",
                   "boards":{k:dict(size=SIZES[k],themes=sorted(result[k]),widget=True,
                             keys=True,touch=k!="pa01",identical_frames=len(COMMON)*len(result[k]),
                             release_native_crsf=True, editable_fields=98, restore_slots=5,
-                            tool_sha256=sha256(v).hexdigest()) for k,v in tools.items()}}
-        (DIST/"BF-Tuner-test-results.json").write_text(json.dumps(report,indent=2)+"\n",encoding="utf8")
+                            tool_sha256=sha256(tool).hexdigest()) for k in args.models}}
+        (DIST/"EssenTune-test-results.json").write_text(json.dumps(report,indent=2)+"\n",encoding="utf8")
 
 
 if __name__=="__main__":

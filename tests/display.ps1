@@ -98,10 +98,10 @@ function Export-Overview($Names, $Filename) {
   $canvas.Save([IO.Path]::GetFullPath("$PSScriptRoot/../dist/$Filename"),[Drawing.Imaging.ImageFormat]::Png)
   $canvas.Dispose()
 }
-Export-Overview @('orig','rates-edit','review-orig','flight') 'BF-Tuner-Overview.png'
-Export-Overview @('home','menu1') 'BF-Tuner-Home.png'
-Export-Overview @('t11-m9','full-slots','replace','restore-previous') 'BF-Tuner-Backups.png'
-Export-Overview @('err-input','err-sd','err-timeout','err-write') 'BF-Tuner-Errors.png'
+Export-Overview @('orig','rates-edit','review-orig','flight') 'EssenTune-Overview.png'
+Export-Overview @('home','menu1') 'EssenTune-Home.png'
+Export-Overview @('t11-m9','full-slots','replace','restore-previous') 'EssenTune-Backups.png'
+Export-Overview @('err-input','err-sd','err-timeout','err-write') 'EssenTune-Errors.png'
 if (Test-Path -LiteralPath "$PSScriptRoot/out/acro-t12-full-slots.raw") {
-  Export-Overview @('theme12','t12-orig','t12-m9','t12-full-slots','t12-err-sd','t12-armed') 'BF-Tuner-V-Fin.png'
+  Export-Overview @('theme12','t12-orig','t12-m9','t12-full-slots','t12-err-sd','t12-armed') 'EssenTune-V-Fin.png'
 }

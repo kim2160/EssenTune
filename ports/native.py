@@ -1,4 +1,4 @@
-"""Run Betaflight Tuner on native Windows EdgeTX simulators. See docs/testing.md for setup."""
+"""Run EssenTune on native Windows EdgeTX simulators. See docs/testing.md for setup."""
 import argparse
 from functools import lru_cache
 import json
@@ -13,8 +13,9 @@ HERE = Path(__file__).resolve().parent
 
 def simulator_root():
     """Prefer the checkout, or reuse a prepared SDK in the enclosing workspace."""
-    if os.environ.get("ACRO_SIM_ROOT"):
-        return Path(os.environ["ACRO_SIM_ROOT"]).resolve()
+    override = os.environ.get("ESSENTUNE_SIM_ROOT") or os.environ.get("ACRO_SIM_ROOT")
+    if override:
+        return Path(override).resolve()
     root = HERE.parent
     if (root / "upstream/edgetx").is_dir() or (root / "build").is_dir():
         return root
@@ -118,7 +119,7 @@ def compile_board(model: str) -> Path:
     return link_fixture(model, HERE / "native.cpp", HERE / "out" / "bin" / f"acro-{model}.exe")
 
 
-def execute(model: str, tool: Path, test: str, work: Path, installed_name="TUNE.lua") -> str:
+def execute(model: str, tool: Path, test: str, work: Path, installed_name="ESSENTUNE.lua") -> str:
     """Run verbatim Lua on the caller's private SD. Frames remain in work."""
     exe = compile_board(model)
     work = Path(work).resolve()

@@ -1,4 +1,4 @@
--- toolName = TNS|BF Tuner Demo|TNE
+-- toolName = TNS|EssenTune Demo|TNE
 -- FlySky PA01 / 320x240. Interface demo with local sample values only.
 local letter="ACRO"
 local scaledLCD=false
@@ -753,7 +753,7 @@ local function run(event)
   elseif state=="detail" then detail()
   elseif state=="review" then review()
   else
-    band("BF Tuner","PA01   /   DEMO")
+    band("EssenTune","PA01   /   DEMO")
     centered(160,79,names[focus],accent,mid)
     centered(160,122,"Home and PID demo only.",fg,bold)
     centered(160,150,"Open PIDs to try the wheel.",sub,small)

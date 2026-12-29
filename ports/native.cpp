@@ -162,11 +162,11 @@ class Acro : public EdgeTxTest {
     lua_register(L,"nativeFM",nativeFM);
     lua_register(L,"nativeCRSF",nativeCRSF);
     const char *file = std::getenv("ACRO_TEST_TOOL");
-    const std::string path = std::string("/SCRIPTS/TOOLS/") + (file ? file : "TUNE.lua");
+    const std::string path = std::string("/SCRIPTS/TOOLS/") + (file ? file : "ESSENTUNE.lua");
     const char *script = path.c_str();
     char name[RADIO_TOOL_NAME_MAXLEN+1] = {};
     ASSERT_TRUE(readToolName(name, script));
-    ASSERT_STREQ(name, "Betaflight Tuner");
+    ASSERT_STREQ(name, "EssenTune");
     ASSERT_EQ(luaLoadScriptFileToState(L, script, "T"), SCRIPT_OK);
     ASSERT_EQ(lua_pcall(L, 0, 1, 0), LUA_OK) << lua_tostring(L,-1);
     lua_setglobal(L, "tool");

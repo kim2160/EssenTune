@@ -2,22 +2,19 @@
 from shutil import copytree
 from tempfile import TemporaryDirectory
 from pathlib import Path
-from zipfile import ZipFile
 
-from bundle import ARCHIVE, TOOL, HERE, read
+from bundle import TOOL, HERE, read, verified_bytes
 from matrix import OUT, PEER, SIZES, execute
 
 
 def scenario(model, name, work):
-    # Use the standalone download. The matrix loads the same tool from the ZIP.
-    with ZipFile(ARCHIVE) as z:
-        assert TOOL.read_bytes()==z.read("SCRIPTS/TOOLS/TUNE.lua")
     test = read(HERE/"radio.lua").replace("-- include release",read(HERE/(name+".lua")))
     log = execute(model,TOOL,test.replace("-- include peer",PEER),work,installed_name=TOOL.name)
     print(model,*(line for line in log.splitlines() if line.startswith("PASS ")))
 
 
 if __name__=="__main__":
+    verified_bytes(TOOL)
     OUT.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=OUT) as tmp:
         root = Path(tmp)

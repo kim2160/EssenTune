@@ -1,9 +1,8 @@
-"""Exercise the zero dynamic-filter regression on the unmodified SD package."""
+"""Exercise the zero dynamic-filter regression on the standalone tool."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from zipfile import ZipFile
 
-from bundle import ARCHIVE, HERE, TOOL, read, replace
+from bundle import HERE, TOOL, read, replace, verified_bytes
 from matrix import OUT, PEER
 from native import SIZES, execute
 
@@ -75,17 +74,13 @@ print("PASS dynamic LPFs at zero, Original and Previous restored byte for byte")
 
 def main():
     OUT.mkdir(exist_ok=True)
-    with ZipFile(ARCHIVE) as archive:
-        code = archive.read("SCRIPTS/TOOLS/TUNE.lua")
-        assert code == TOOL.read_bytes()
+    verified_bytes(TOOL)
     script = replace(read(HERE / "radio.lua"), "-- include release", SCENARIO)
     script = replace(script, "-- include peer", PEER)
     for model in SIZES:
         with TemporaryDirectory(dir=OUT) as tmp:
             work = Path(tmp)
-            tool = work / "TUNE.lua"
-            tool.write_bytes(code)
-            log = execute(model, tool, script, work)
+            log = execute(model, TOOL, script, work)
             print(model, *(line for line in log.splitlines() if line.startswith("PASS ")))
 
 
