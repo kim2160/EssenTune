@@ -63,7 +63,7 @@ def prepare(model):
         widget = archive.read("WIDGETS/ACRO/main.lua")
         assert tool==TOOL.read_bytes() and widget==WIDGET.read_bytes()
     # The tool runner checks for a menu name before Lua loads the widget.
-    frames = run(model,b"-- toolName = TNS|ACRO Tune|TNE\n"+widget,"widget")
+    frames = run(model,b"-- toolName = TNS|Betaflight Tuner|TNE\n"+widget,"widget")
     for k,frame in frames.items():
         (OUT/model/(k+".raw")).write_bytes(frame)
     return tool
@@ -99,7 +99,7 @@ def main():
                             keys=True,touch=k!="pa01",identical_frames=len(COMMON)*len(result[k]),
                             release_native_crsf=True, editable_fields=98, restore_slots=5,
                             tool_sha256=sha256(v).hexdigest()) for k,v in tools.items()}}
-        (DIST/"ACRO-test-results.json").write_text(json.dumps(report,indent=2)+"\n",encoding="utf8")
+        (DIST/"BF-Tuner-test-results.json").write_text(json.dumps(report,indent=2)+"\n",encoding="utf8")
 
 
 if __name__=="__main__":

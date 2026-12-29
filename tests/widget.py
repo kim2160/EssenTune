@@ -43,7 +43,7 @@ runner.compile_fixture()
 
 source = "local tele={}\n" + (src/"telemetry.lua").read_text(encoding="utf-8") + "\n"
 source += (src/"widget.lua").read_text(encoding="utf-8")
-wrapper = "-- toolName = TNS|ACRO Tune|TNE\nlocal function widgetModule()\n"
+wrapper = "-- toolName = TNS|Betaflight Tuner|TNE\nlocal function widgetModule()\n"
 wrapper += source + "\nend\nlocal ui=widgetModule()\nreturn {init=init,run=run}\n"
 write(work/"wrapper.lua",wrapper)
 for piece in ("pages","transport","backup"):

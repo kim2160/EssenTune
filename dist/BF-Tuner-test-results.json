@@ -1,5 +1,5 @@
 {
-  "archive": "ACRO-Tune.zip",
+  "archive": "BF-Tuner.zip",
   "script": "TUNE.lua",
   "environment": "EdgeTX 2.12.6 PC simulation with mock Betaflight 4.5.1",
   "scope": "No physical RF, flight controller or persistent hardware flash tested",
@@ -32,7 +32,7 @@
       "release_native_crsf": true,
       "editable_fields": 98,
       "restore_slots": 5,
-      "tool_sha256": "f6c1234732d7611a6608c911ecf33df0a5d65734be32e2c1a5129026447b8ba0"
+      "tool_sha256": "b0bbb0a4a1d8121ed5d59decc437950d87fc64172df5f7df68fdef799d64cc1e"
     },
     "v15": {
       "size": [
@@ -62,7 +62,7 @@
       "release_native_crsf": true,
       "editable_fields": 98,
       "restore_slots": 5,
-      "tool_sha256": "f6c1234732d7611a6608c911ecf33df0a5d65734be32e2c1a5129026447b8ba0"
+      "tool_sha256": "b0bbb0a4a1d8121ed5d59decc437950d87fc64172df5f7df68fdef799d64cc1e"
     },
     "tx16s": {
       "size": [
@@ -92,7 +92,7 @@
       "release_native_crsf": true,
       "editable_fields": 98,
       "restore_slots": 5,
-      "tool_sha256": "f6c1234732d7611a6608c911ecf33df0a5d65734be32e2c1a5129026447b8ba0"
+      "tool_sha256": "b0bbb0a4a1d8121ed5d59decc437950d87fc64172df5f7df68fdef799d64cc1e"
     },
     "t15": {
       "size": [
@@ -122,7 +122,7 @@
       "release_native_crsf": true,
       "editable_fields": 98,
       "restore_slots": 5,
-      "tool_sha256": "f6c1234732d7611a6608c911ecf33df0a5d65734be32e2c1a5129026447b8ba0"
+      "tool_sha256": "b0bbb0a4a1d8121ed5d59decc437950d87fc64172df5f7df68fdef799d64cc1e"
     },
     "t15pro": {
       "size": [
@@ -152,7 +152,7 @@
       "release_native_crsf": true,
       "editable_fields": 98,
       "restore_slots": 5,
-      "tool_sha256": "f6c1234732d7611a6608c911ecf33df0a5d65734be32e2c1a5129026447b8ba0"
+      "tool_sha256": "b0bbb0a4a1d8121ed5d59decc437950d87fc64172df5f7df68fdef799d64cc1e"
     },
     "t15h7": {
       "size": [
@@ -182,7 +182,7 @@
       "release_native_crsf": true,
       "editable_fields": 98,
       "restore_slots": 5,
-      "tool_sha256": "f6c1234732d7611a6608c911ecf33df0a5d65734be32e2c1a5129026447b8ba0"
+      "tool_sha256": "b0bbb0a4a1d8121ed5d59decc437950d87fc64172df5f7df68fdef799d64cc1e"
     },
     "t22": {
       "size": [
@@ -212,7 +212,7 @@
       "release_native_crsf": true,
       "editable_fields": 98,
       "restore_slots": 5,
-      "tool_sha256": "f6c1234732d7611a6608c911ecf33df0a5d65734be32e2c1a5129026447b8ba0"
+      "tool_sha256": "b0bbb0a4a1d8121ed5d59decc437950d87fc64172df5f7df68fdef799d64cc1e"
     },
     "gx15": {
       "size": [
@@ -242,7 +242,7 @@
       "release_native_crsf": true,
       "editable_fields": 98,
       "restore_slots": 5,
-      "tool_sha256": "f6c1234732d7611a6608c911ecf33df0a5d65734be32e2c1a5129026447b8ba0"
+      "tool_sha256": "b0bbb0a4a1d8121ed5d59decc437950d87fc64172df5f7df68fdef799d64cc1e"
     },
     "tx15": {
       "size": [
@@ -272,7 +272,7 @@
       "release_native_crsf": true,
       "editable_fields": 98,
       "restore_slots": 5,
-      "tool_sha256": "f6c1234732d7611a6608c911ecf33df0a5d65734be32e2c1a5129026447b8ba0"
+      "tool_sha256": "b0bbb0a4a1d8121ed5d59decc437950d87fc64172df5f7df68fdef799d64cc1e"
     },
     "tx16smk3": {
       "size": [
@@ -302,7 +302,7 @@
       "release_native_crsf": true,
       "editable_fields": 98,
       "restore_slots": 5,
-      "tool_sha256": "f6c1234732d7611a6608c911ecf33df0a5d65734be32e2c1a5129026447b8ba0"
+      "tool_sha256": "b0bbb0a4a1d8121ed5d59decc437950d87fc64172df5f7df68fdef799d64cc1e"
     }
   }
 }

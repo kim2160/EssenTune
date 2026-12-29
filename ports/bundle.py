@@ -25,9 +25,9 @@ GROUPS = {
     (480,272): ("V15", "TX16S", "TX16SMKII"),
     (800,480): ("TX16SMK3",),
 }
-MODEL_NAME = "ACRO_" + "_".join("%dx%d_" % size + "_".join(models) for size, models in GROUPS.items())
+MODEL_NAME = "BF-Tuner_" + "_".join("%dx%d_" % size + "_".join(models) for size, models in GROUPS.items())
 TOOL = DIST / "TUNE.lua"
-ARCHIVE = DIST / "ACRO-Tune.zip"
+ARCHIVE = DIST / "BF-Tuner.zip"
 WIDGET = DIST/"WIDGETS"/"ACRO"/"main.lua"
 
 

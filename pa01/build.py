@@ -1,4 +1,4 @@
-"""Assemble the PA01 button-operated design demonstrator from ACRO assets."""
+"""Assemble the PA01 button-operated design demonstrator from the shared assets."""
 from pathlib import Path
 import re
 
@@ -10,7 +10,7 @@ wide = (shared / "themes.lua").read_text(encoding="utf8")
 
 
 def compact_glyph(name, encoded):
-    # Re-rasterize the ACRO font and icon spans onto the PA01 pixel grid.
+    # Re-rasterize the logo font and icon spans onto the PA01 pixel grid.
     # The logo uses a 19 px cell. Icons are 24 px wide on a tile.
     size, source = (19, 28) if len(name)==1 else (24, 40)
     pixels = [[0] * source for _ in range(source)]
@@ -45,7 +45,7 @@ art = [compact_glyph(name, encoded) for name, encoded in re.findall(r"(\w+)=\[==
        if len(name)==1 or name in {"profiles","rates","tuning","filter","pid","osd","vtx"}]
 assert len(art)==33
 source = [
-    "-- toolName = TNS|ACRO Demo|TNE",
+    "-- toolName = TNS|BF Tuner Demo|TNE",
     "-- FlySky PA01 / 320x240. Interface demo with local sample values only.",
     'local letter="ACRO"',
     "local scaledLCD=false",

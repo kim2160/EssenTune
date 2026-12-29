@@ -1,4 +1,4 @@
-"""Run ACRO on native Windows EdgeTX simulators. See docs/testing.md for setup."""
+"""Run Betaflight Tuner on native Windows EdgeTX simulators. See docs/testing.md for setup."""
 import argparse
 from functools import lru_cache
 import json

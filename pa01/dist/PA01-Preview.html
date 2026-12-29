@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ACRO Tune · FlySky PA01 테마 비교</title>
+<title>Betaflight Tuner · FlySky PA01 테마 비교</title>
 <style>
 *{box-sizing:border-box}
 :root{color-scheme:dark;--accent:#ffce38;--muted:#a0abba;--line:#2b323c;--shell:#14191f;--ink:#f4f6fa}
@@ -17,7 +17,7 @@ button{cursor:pointer;border:0;background:transparent;padding:0}
 header,.tools,.group,.bar,.head,.foot,figcaption,.tile-title{display:flex;align-items:center;gap:12px}
 header,.tools,.bar,.foot,.head,figcaption{justify-content:space-between}
 header{padding-bottom:17px;border-bottom:1px solid var(--line)}
-.logo{color:var(--accent);font:1000 19px/.78 Arial,sans-serif;letter-spacing:-1.8px}
+.logo{display:grid;place-items:center;flex:none;width:36px;height:36px;background:var(--accent);color:#10141c;font:900 18px/1 Arial,sans-serif;letter-spacing:-1px}
 h1{font-size:18px;letter-spacing:-.5px}
 h1 span{display:inline-block;margin-left:10px;padding-left:14px;border-left:1px solid #47505e;color:#bac3d0;font-weight:550}
 .meta,.foot,.head p,.tile-title small,figcaption{color:var(--muted)}
@@ -67,7 +67,8 @@ kbd{min-width:21px;padding:1px 4px;text-align:center;color:#cfdae8;border:1px so
 }
 @media(max-width:690px){
   main{width:min(92%,500px);padding-top:14px}.meta{font-size:11px}
-  h1{font-size:16px}h1 span{display:block;margin:0;padding:0;border:0;font-size:12px}
+  h1{font-size:16px;white-space:nowrap}h1 span{display:block;margin:0;padding:0;border:0;font-size:12px}
+  .meta{text-align:right}.meta b{display:block}
   .tools{margin:14px 0}.tools>.group{justify-content:space-between;width:100%}.jump{display:grid}
   #modes{flex:1}#modes button{flex:1;padding:0 3px}
   .screens{grid-template-columns:1fr;gap:14px}.foot{padding:13px 0 18px}
@@ -79,7 +80,7 @@ kbd{min-width:21px;padding:1px 4px;text-align:center;color:#cfdae8;border:1px so
 <body>
 <main>
 <header>
-  <div class="group"><div aria-hidden="true" class="logo">AC<br>RO</div><h1>ACRO Tune<span>FlySky PA01</span></h1></div>
+  <div class="group"><div aria-hidden="true" class="logo">BF</div><h1>Betaflight Tuner<span>FlySky PA01</span></h1></div>
   <div class="meta"><b class="mono">320 × 240</b>　버튼 · 휠<span> 전용</span></div>
 </header>
 <section id="focus" aria-label="선택한 테마 비교">

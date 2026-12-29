@@ -1,5 +1,6 @@
 local widget=tool.ui
 assert(widget.name=="ACRO" and widget.create and widget.refresh)
+assert(widget.translate(widget.name,"EN")=="BF Telemetry")
 local function checked(fn,...)
   budgetStart()
   local result=fn(...)

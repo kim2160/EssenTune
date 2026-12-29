@@ -1,4 +1,4 @@
-// Native-only fixture for the FlySky PA01. Matches the shared ACRO capture and telemetry helpers.
+// Native-only fixture for the FlySky PA01. Matches the shared capture and telemetry helpers.
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -110,7 +110,7 @@ class Acro : public EdgeTxTest {
     const char *script = "/SCRIPTS/TOOLS/PADEMO.lua";
     char name[RADIO_TOOL_NAME_MAXLEN+1] = {};
     ASSERT_TRUE(readToolName(name, script));
-    ASSERT_STREQ(name, "ACRO Demo");
+    ASSERT_STREQ(name, "BF Tuner Demo");
     ASSERT_EQ(luaLoadScriptFileToState(L, script, "T"), SCRIPT_OK);
     ASSERT_EQ(lua_pcall(L, 0, 1, 0), LUA_OK) << lua_tostring(L,-1);
     lua_setglobal(L, "tool");

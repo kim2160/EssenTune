@@ -7,7 +7,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "out"
-DEST = HERE.parent / "dist" / "ACRO-Preview.html"
+DEST = HERE.parent / "dist" / "BF-Tuner-Preview.html"
 THEMES = ["Pulse", "Swiss", "Apex", "Orbit", "Terrain", "Blueprint", "Sorbet",
           "Alloy", "Dusk", "Black Dial", "Hot Pink", "V-Fin", "Brick", "Violet Sync"]
 PAGES = ["홈", "Status", "Profiles", "Rates", "Tuning", "VTX", "OSD", "PIDs",
@@ -62,7 +62,7 @@ def bundle():
 HTML = r"""<!doctype html>
 <html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ACRO Tune · T22 화면 미리보기</title>
+<title>Betaflight Tuner · T22 화면 미리보기</title>
 <style>
 *{box-sizing:border-box}
 :root{color-scheme:dark;--pink:#ff85bd;--line:#303036;--soft:#aaaab6}
@@ -76,7 +76,7 @@ h1{font-size:22px;letter-spacing:-.8px;font-weight:800}
 h1 span{font-weight:450;color:var(--pink)}
 h2,.meta,kbd,.idx{font:600 12px/1.4 ui-monospace,Consolas,monospace;letter-spacing:.06em;color:var(--soft)}
 .meta{font-size:11px}
-.logo{font:1000 19px/.8 Arial,sans-serif;letter-spacing:-1.8px;color:var(--pink);margin-right:5px}
+.logo{display:grid;place-items:center;flex:none;width:36px;height:36px;background:var(--pink);color:#180815;font:900 18px/1 Arial,sans-serif;letter-spacing:-1px;margin-right:4px}
 .layout{display:grid;grid-template-columns:minmax(0,1fr) 328px;gap:clamp(20px,3vw,40px)}
 button,select{cursor:pointer;border:1px solid var(--line);background:#1d1d22;color:inherit;border-radius:9px;min-height:40px;font:inherit;padding:0 12px}
 button:hover,select:hover{background:#2b2b31;border-color:#686873}
@@ -120,7 +120,7 @@ h2{margin-bottom:4px}
 }
 @media(max-width:700px){
 main{padding:14px 0;width:94%}header{margin-bottom:13px;padding-bottom:12px}
-h1{font-size:19px}.meta{font-size:10px;text-align:right}.caption span{display:none}
+h1{font-size:19px;white-space:nowrap}.meta{font-size:10px;text-align:right}.caption span{display:none}
 #themes{grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
 .bar{flex-wrap:wrap;gap:9px;margin-bottom:10px}
 .group{gap:5px}.bar .group{flex:1 1 255px;justify-content:space-between}
@@ -129,7 +129,7 @@ h1{font-size:19px}.meta{font-size:10px;text-align:right}.caption span{display:no
 }
 </style></head><body>
 <main>
-<header><div class="group"><div class="logo" aria-hidden="true">AC<br>RO</div><h1>ACRO <span>Tune</span></h1></div>
+<header><div class="group"><div class="logo" aria-hidden="true">BF</div><h1>Betaflight <span>Tuner</span></h1></div>
 <div class="meta">T22 SIMULATOR &nbsp; / &nbsp; 480 × 320</div></header>
 <div class="layout"><section aria-label="화면 미리보기">
 <div class="bar">
@@ -139,7 +139,7 @@ h1{font-size:19px}.meta{font-size:10px;text-align:right}.caption span{display:no
 <div class="group"><button id="home">홈</button><select id="menu" aria-label="미리보기 화면"></select>
 <button id="fly">ARMED</button></div></div>
 <div class="stage"><img id="screen" width="480" height="320" alt=""><div id="targets"></div>
-<div id="stopped" hidden><strong>ACRO Tune을 종료했습니다.</strong><button id="reopen">다시 열기</button></div></div>
+<div id="stopped" hidden><strong>도구를 종료했습니다.</strong><button id="reopen">다시 열기</button></div></div>
 <div class="caption"><p id="hint" role="status"></p><span><kbd>←</kbd> <kbd>→</kbd> 테마　<kbd>↑</kbd> <kbd>↓</kbd> 화면　<kbd>Esc</kbd> 뒤로</span></div>
 </section>
 <aside><h2><span>테마 선택</span>14 THEMES</h2><div id="themes"></div></aside></div>
@@ -298,11 +298,12 @@ if __name__ == "__main__":
     docs = HERE.parent / "docs" / "screenshots"
     docs.mkdir(exist_ok=True, parents=True)
     for name, screen in {
-        "home": "theme12", "pids": "t12-orig",
+        "pids": "t12-orig",
         "rates": "t11-rates-edit", "review": "t11-review-orig",
         "backups": "t14-full-slots", "telemetry": "t14-armed",
     }.items():
         (docs / (name + ".png")).write_bytes((OUT / f"acro-{screen}.png").read_bytes())
+    (docs / "home.png").write_bytes((OUT / "vfin-custom.png").read_bytes())
     DEST.parent.mkdir(exist_ok=True)
     DEST.write_text(HTML.replace("__DATA__", json.dumps(data, ensure_ascii=False, separators=(",", ":"))),
                     encoding="utf-8")

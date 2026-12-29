@@ -56,7 +56,7 @@ end
 
 -- Passive CRSF view. Coordinates are local to the widget's clipping zone.
 -- SPDX-License-Identifier: GPL-3.0-only
--- ACRO Tune | https://github.com/kim2160/edgetx_betaflight_tuner_colorlcd
+-- BF Telemetry | https://github.com/kim2160/edgetx_betaflight_tuner_colorlcd
 local rgb,fill,floor = lcd.RGB,lcd.drawFilledRectangle,math.floor
 local bg,card,fg,hot = rgb(0x210C22),rgb(0x3C1733),rgb(0xFFFAF8),rgb(0xFF63AC)
 local light,muted,rule = rgb(0xFFB9DC),rgb(0xDFBDD3),rgb(0x633550)
@@ -162,7 +162,7 @@ local function refresh(widget,event)
   text(bx,0,badge,top,state,bg,roomy and MIDSIZE or BOLD,.5)
   local brand=roomy and h>=268
   local name=wide and widget.name or tele.mode
-  if not name or name=="" then name="ACRO" end
+  if not name or name=="" then name="Telemetry" end
   fill(pad,7,3,top-14,hot)
   text(pad+10,brand and 3 or 0,bx-pad-12,brand and top-23 or top,name,fg,roomy and MIDSIZE or BOLD)
   if brand then text(pad+11,top-23,bx-pad-12,18,"CRSF   /   "..tele.mode,muted,SMLSIZE) end
@@ -212,4 +212,9 @@ local function refresh(widget,event)
     end
   end
 end
-return {name="ACRO",options={},create=create,refresh=refresh}
+-- Model files persist the internal widget name. Translate only its display label.
+local function translate(key)
+  if key=="ACRO" then return "BF Telemetry" end
+  return key
+end
+return {name="ACRO",translate=translate,options={},create=create,refresh=refresh}

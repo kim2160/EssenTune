@@ -18,8 +18,8 @@ def archive(file, tool, widget):
     files = {
         "SCRIPTS/TOOLS/TUNE.lua": tool,
         "WIDGETS/ACRO/main.lua": widget,
-        "ACRO-Docs/LICENSE.txt": ROOT / "LICENSE",
-        "ACRO-Docs/NOTICE.md": ROOT / "NOTICE.md",
+        "BF-Tuner-Docs/LICENSE.txt": ROOT / "LICENSE",
+        "BF-Tuner-Docs/NOTICE.md": ROOT / "NOTICE.md",
     }
     with ZipFile(file, "w") as z:
         for name, source in files.items():

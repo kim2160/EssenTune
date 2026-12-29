@@ -12,7 +12,7 @@ from native import HERE, SIZES
 
 DIST = HERE.parent / "dist"
 RADIOS = {
-    "pa01": ("FlySky", "PA01", "PA01용 ACRO Tune에서는 버튼과 휠만으로 모든 메뉴를 조작합니다."),
+    "pa01": ("FlySky", "PA01", "PA01에서는 버튼과 휠만으로 모든 메뉴를 조작합니다."),
     "v15": ("HelloRadioSky", "V15", "RadioMaster TX16S 1세대와 MKII도 이 해상도를 사용합니다."),
     "gx15": ("RadioMaster", "GX15", "RadioMaster TX15와 Jumper T15·T22도 이 해상도를 사용합니다."),
     "tx16smk3": ("RadioMaster", "TX16S MK3", "TX16S 1세대·MKII와 해상도가 다릅니다."),
@@ -87,10 +87,9 @@ def overview():
 
     draw.rectangle((0,0,width,104),fill=ink)
     draw.rectangle((46,24,102,80),fill="#FFCE38")
-    text(74,38,"AC",25,"segoeuib",anchor="mm")
-    text(74,62,"RO",25,"segoeuib",anchor="mm")
-    text(123,50,"ACRO Tune",39,"segoeuib","white")
-    text(363,54,"조종기별 화면 비교",24,"malgunbd","#D5E3FE")
+    text(74,50,"BF",30,"segoeuib",anchor="mm")
+    text(123,50,"Betaflight Tuner",39,"segoeuib","white")
+    text(458,54,"조종기별 화면 비교",24,"malgunbd","#D5E3FE")
     text(1408,50,"THEME  12    /    V-FIN",21,"consolab","#FFCE38","rm")
     text(48,134,"조종기와 해상도",17,"malgunbd",soft)
     text(543,134,"홈",18,"malgunbd",soft,"mm")
@@ -117,13 +116,13 @@ def overview():
     draw.line((42,y,width-42,y),fill=line,width=1)
     text(48,y+30,"EdgeTX 시뮬레이터와 가상 FC로 캡처한 화면입니다. 비교를 위해 크기를 조정했습니다.",16,"malgun",soft)
     text(1408,y+30,"BETAFLIGHT  4.5.1    /    MSP  1.46",16,"consolab",soft,"rm")
-    page.save(DIST / "ACRO-Radios.png")
+    page.save(DIST / "BF-Tuner-Radios.png")
 
 
 HTML = r"""<!doctype html>
 <html lang="ko"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ACRO Tune · 조종기별 화면 비교</title>
+<title>Betaflight Tuner · 조종기별 화면 비교</title>
 <style>
 *{box-sizing:border-box}
 :root{--ink:#13223c;--blue:#1f51cb;--muted:#55667e;--line:#cdd5e1;--light:#e8efff}
@@ -135,7 +134,7 @@ header{background:var(--ink);color:#fff}
 header .wrap{padding:17px 0;gap:14px}
 h1,h2,h3,p,figure{margin:0}
 h1{font-size:24px;letter-spacing:-1px}
-.mark{background:#ffce38;color:var(--ink);padding:4px 5px;font:900 19px/.86 Arial,sans-serif;text-align:center;letter-spacing:-1px}
+.mark{display:grid;place-items:center;flex:none;width:40px;height:40px;background:#ffce38;color:var(--ink);font:900 20px/1 Arial,sans-serif;letter-spacing:-1px}
 .title{color:#d7e2fa;font-weight:600;font-size:15px}
 .meta,.count,.size,kbd{font:600 13px/1.4 Consolas,monospace;letter-spacing:.02em}
 .meta{margin-left:auto;color:#ffce38}
@@ -203,11 +202,15 @@ footer b{color:var(--ink)}
   #themes{grid-template-columns:repeat(2,minmax(0,1fr))}
   select{min-width:0;max-width:50vw}
 }
-@media(max-width:398px){#radios .size{grid-column:1/-1}}
+@media(max-width:398px){
+  #radios .size{grid-column:1/-1}
+  header .wrap{display:grid;grid-template-columns:auto 1fr;gap:0 10px}
+  .mark{grid-row:span 2}
+}
 </style></head>
 <body>
-<header><div class="wrap"><div class="mark" aria-hidden="true">AC<br>RO</div>
-<h1>ACRO Tune</h1><span class="title">조종기별 화면 비교</span>
+<header><div class="wrap"><div class="mark" aria-hidden="true">BF</div>
+<h1>Betaflight Tuner</h1><span class="title">조종기별 화면 비교</span>
 <span class="meta">EDGETX &nbsp; / &nbsp; OFFLINE</span></div></header>
 <main class="wrap">
 <nav id="radios" aria-label="조종기 선택"></nav>
@@ -335,6 +338,6 @@ render();
 if __name__=="__main__":
     DIST.mkdir(exist_ok=True)
     data = json.dumps(bundle(), ensure_ascii=False, separators=(",",":"))
-    (DIST / "ACRO-Radios.html").write_text(HTML.replace("__BUNDLE__", data), encoding="utf8")
+    (DIST / "BF-Tuner-Radios.html").write_text(HTML.replace("__BUNDLE__", data), encoding="utf8")
     overview()
-    print("Built ACRO-Radios.html and ACRO-Radios.png from", len(RADIOS)*14*len(STEMS), "native captures.")
+    print("Built BF-Tuner-Radios.html and BF-Tuner-Radios.png from", len(RADIOS)*14*len(STEMS), "native captures.")
