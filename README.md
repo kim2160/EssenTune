@@ -4,7 +4,7 @@
 
 Adjust Betaflight settings on a color EdgeTX radio with touch, the wheel or buttons. One Lua file covers four screen sizes and automatically detects MSP API 1.46–1.49.
 
-[**Download ESSENTUNE.lua**](https://github.com/kim2160/EssenTune/releases/download/v1.2.0-beta.1/ESSENTUNE.lua) · [V1.2 Beta release notes](https://github.com/kim2160/EssenTune/releases/tag/v1.2.0-beta.1) · [한국어 안내](README.ko.md) · [14 themes](#14-themes)
+[**Download ESSENTUNE.lua**](https://raw.githubusercontent.com/kim2160/EssenTune/main/dist/ESSENTUNE.lua) · [Earlier beta release notes](https://github.com/kim2160/EssenTune/releases/tag/v1.2.0-beta.1) · [한국어 안내](README.ko.md) · [14 themes](#14-themes)
 
 EssenTune started with the official [Betaflight TX Lua Scripts 1.8.0](https://github.com/betaflight/betaflight-tx-lua-scripts/releases/tag/1.8.0). We used its settings and MSP communication as a starting point and built a new interface for color radios. You can compare all three axes, see the original value beside each edit, review changes together and keep a separate set of backups for each aircraft.
 
@@ -25,7 +25,7 @@ EssenTune started with the official [Betaflight TX Lua Scripts 1.8.0](https://gi
 
 - **PIDs and Rates** — Compare Roll, Pitch and Yaw, adjust feedforward and the D limits for your firmware, and preview rate and throttle curves.
 - **Tuning and Filters** — Edit tuning sliders, gyro and D-term filters, notches and available RPM filter settings. Applying sliders can recalculate other values.
-- **Profiles, OSD and VTX** — Select a PID or rate profile, move and toggle 18 SD OSD elements, and adjust a configured VTX. Band letters and names come from the [FC's VTX table](https://github.com/betaflight/betaflight/blob/4.5.1/src/main/msp/msp.c#L2225-L2247). Select a band to see its name on smaller screens. If a name is unavailable, the radio shows its table index, such as `#5`. Changing the video channel or power can interrupt the video link.
+- **Profiles, OSD and VTX** — Activate an existing PID or rate profile in **Profiles**. Use **Rates** to edit the selected rate profile. In **OSD**, move and toggle 18 SD elements and choose the profiles that show each one. This does not switch the active OSD profile. Band letters and names come from the [FC's VTX table](https://github.com/betaflight/betaflight/blob/4.5.1/src/main/msp/msp.c#L2225-L2247). Select a band to see its name on smaller screens. If a name is unavailable, the radio shows its table index, such as `#5`. Changing the video channel or power can interrupt the video link.
 - **Battery** — Set cell voltage thresholds and capacity. On an FC with a supported ADC voltage sensor, **VBAT Scale** calibrates the voltage reading across all battery profiles.
 - **Appearance** — Preview 14 themes, customize the four-letter logo or start a practice session with a virtual aircraft.
 
@@ -58,7 +58,7 @@ The T22 preview includes 64 native EdgeTX simulator captures per theme. Save the
 
 ## Install and try it
 
-1. Download [**ESSENTUNE.lua**](https://github.com/kim2160/EssenTune/releases/download/v1.2.0-beta.1/ESSENTUNE.lua) and copy it to `/SCRIPTS/TOOLS/ESSENTUNE.lua` on your radio’s SD card. This is the only file you need.
+1. Download [**ESSENTUNE.lua**](https://raw.githubusercontent.com/kim2160/EssenTune/main/dist/ESSENTUNE.lua) and copy it to `/SCRIPTS/TOOLS/ESSENTUNE.lua` on your radio’s SD card. This is the only file you need.
 2. With the aircraft disarmed, use **Telemetry → Discover new sensors** in the model settings. Look for **FM**, the CRSF flight mode sensor.
 3. Open **SYS → Tools → EssenTune**. Check the aircraft and the link in **Status**. A blank or unavailable craft name appears as `CRAFT_NAME`. Backups use the FC's unique ID.
 4. Try **Back up → Custom 1** first. To edit a value, tap it or turn the wheel and press **ENT**. **Done** updates the draft. **Change Review → Save to FC** requests a write. Cancel remains the default.
@@ -88,7 +88,7 @@ Tap `PAGE 1/2 >` at the bottom right to open the second home page and `< PAGE 2/
 
 ![Pulse home pages with the next arrow on the right and the return arrow on the left](dist/EssenTune-Home.png)
 
-**GPS Rescue**, **GPS PIDs**, **Battery**, **Failsafe** and **Receiver** load on demand. The SD tuning restore excludes all five pages. Rescue sanity checks and arming without a GPS fix are read-only. The Stage 2 procedure is set separately in Failsafe. Choosing GPS Rescue there requires the FC to report the mode and a valid configuration. This check cannot verify a safe return. Receiver writes omit the ELRS binding UID. Power cycle after Battery, Failsafe and Receiver changes. [Official Lua comparison in Korean](docs/official-comparison.ko.md)
+**GPS Rescue**, **GPS PIDs**, **Battery**, **Failsafe** and **Receiver** load on demand. Backups include each of these groups when the FC supplies valid settings. Rescue sanity checks and arming without a GPS fix are read-only. The Stage 2 procedure is set separately in Failsafe. Choosing GPS Rescue there requires the FC to report the mode and a valid configuration. This check cannot verify a safe return. Receiver writes omit the ELRS binding UID. Power cycle after Battery, Failsafe and Receiver changes. [Official Lua comparison in Korean](docs/official-comparison.ko.md)
 
 **Battery → VBAT Scale** appears as the fifth field only when the FC uses ADC voltage sensing and returns valid calibration data. The four other fields remain available without that data. On API 1.48 and 1.49 the cell thresholds and capacity apply to the active battery profile. **VBAT Scale affects every profile** and leaves the current sensor unchanged.
 
@@ -126,9 +126,15 @@ Direct checks are periodic and cannot detect every change between responses. Kee
 |:---:|:---:|
 | ![Original, Previous and three saved Custom slots](docs/screenshots/backups.png) | ![Armed status, voltage, link quality, current, RSSI, altitude and speed](docs/screenshots/telemetry.png) |
 
-**Orig** is the value read when the editor opened. **Original** is the snapshot taken before the first confirmed write attempt. **Previous** tracks the state before the latest write or restore attempt. **Custom 1–3** are manual snapshots. Each set belongs to one FC UID, firmware version and PID/rate profile pair.
+**Orig** is the value read when the editor opened. **Original** is the snapshot taken before the first confirmed write attempt. **Previous** tracks the state before the latest write or restore attempt. **Custom 1–3** are manual snapshots. Each set belongs to one FC UID, exact firmware version, PID and rate profile pair, and active battery profile where supported. A manual backup reads the FC. Save your edits to the FC first if you want them in the backup.
 
-Only editable **PID, advanced PID, rate and filter values** can be restored. Keep a full Configurator backup for slider positions, profile selection, OSD, VTX and other FC settings. Keep both the A and B files together when moving backups to another radio.
+**Start with a fresh backup.** The main-branch build uses the new V2 format. It leaves earlier files on the card untouched and ignores them. The older release asset uses a different format.
+
+**Back up** reads up to 13 groups from the active configuration. These cover PIDs, advanced PID, rates and rate type, filters, tuning sliders, SD OSD positions and visibility, VTX settings, GPS Rescue, GPS PIDs, battery thresholds and capacity, ADC voltage scale, failsafe and receiver controls. The tool shows skipped groups. If an optional group becomes available later, Original records its first available value before a write and retains previously saved groups. Full reads can make saves slower. Keep a full Configurator backup for settings outside EssenTune.
+
+**Restore** compares a slot with live values. Review every page before confirming. The tool rechecks the aircraft, active profiles and disarmed state and verifies the result after saving. It reapplies gains and filters after slider recalculation, verifies the VTX band and power rows, and excludes receiver binding data. A VTX change can interrupt video. Check the link and any power-cycle notice before flying.
+
+Use **PAGE**, a swipe, or the bottom arrows in Restore to browse saved PID/rate pairs. Selecting a slot for another pair first asks to activate that pair. Reopen Restore and review the settings separately. Battery profiles stay separate. Keep both A and B files together when moving backups to another radio.
 
 When the tool detects arming, failsafe, missing flight mode or link loss, it stops queuing configuration requests. This cannot prevent arming or recall commands already sent. [EdgeTX standalone tools](https://luadoc.edgetx.org/latest/api-overview/script-types/one-time-scripts/) pause other Lua scripts, and the color firmware also pauses home widget refresh. **Close Tools before flight.**
 
@@ -145,6 +151,8 @@ Each home screen below uses a different sample logo. [Open the full-size compari
 Run `python build.py` with Python 3.12 to build `dist/ESSENTUNE.lua`. The optional `--model-names` flag creates a second copy with the supported model names in its filename. See [simulator setup and tests](docs/testing.md) and [per-board results](dist/EssenTune-test-results.json).
 
 The simulator suite covers 140 wheel/button combinations, 126 touch combinations and 1,260 screen comparisons across ten targets and 14 themes. [Firmware tests](dist/EssenTune-firmware-tests.json) exercise saves and all five restore slots across four API versions with and without FM.
+
+[Extended restore tests](ports/restore_all.lua) cover all 13 groups, all 18 OSD elements, a receiver that was rebound after backup, slider recalculation, stale calibration data, changed VTX power tables and separate profile switching.
 
 [Reconnection tests](ports/reconnect_check.lua) delay or drop MSP replies and check that drafts resume only after the aircraft, profiles and disarmed state match. [Power-cycle tests](ports/power_cycle.lua) simulate 12 consecutive aircraft swaps in one session and check that EssenTune never repeats an interrupted write. A [filter regression test](ports/filters.py) checks Original and Previous restores byte for byte after saving all four dynamic filter limits at zero.
 

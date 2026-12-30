@@ -40,21 +40,21 @@ local function keys(...)
 end
 local ok,plus,minus=EVT_VIRTUAL_ENTER,EVT_VIRTUAL_NEXT,EVT_VIRTUAL_PREV
 -- Button-only PID commit, including the first automatic backup.
-keys(ok,plus,ok,minus,ok,plus,ok) advance(115)
+keys(ok,plus,ok,minus,ok,plus,ok) advance(160)
 assert(#writes==2 and writes[1]==202 and writes[2]==250 and db[112][1]==46)
-local base="/ACRO/010203040506070881C9330A_4.5.1_P1R1"
+local base="/ACRO/V2_010203040506070881C9330A_4.5.1_P1R1"
 assert(fstat(base.."_O.A") and fstat(base.."_O.B") and fstat(base.."_P.A"))
 keys(ok)
 -- Touch-only Original restore, then reverse it using Previous by wheel/ENT.
-tile(10) advance(18) tap(210,82) advance(35)
-tap(370,289) advance(115) assert(#writes==4 and db[112][1]==45)
+tile(10) advance(18) tap(210,82) advance(70)
+tap(370,289) advance(160) assert(#writes==4 and db[112][1]==45)
 tap(231,289)
-keys(ok) advance(18) keys(plus,ok) advance(35)
-keys(plus,ok) advance(115) assert(#writes==6 and db[112][1]==46)
+keys(ok) advance(18) keys(plus,ok) advance(70)
+keys(plus,ok) advance(160) assert(#writes==6 and db[112][1]==46)
 keys(ok)
 -- All three manual slots, no FC edits. Simulate a timeout on a later PID read.
 for i,suffix in ipairs({"","_2","_3"}) do
-  tile(9) advance(18) tap(211,130+i*48) tap(371,286) advance(49)
+  tile(9) advance(18) tap(211,130+i*48) tap(371,286) advance(70)
   assert(fstat(base..suffix..".A") and #writes==6)
   tap(226,292)
 end

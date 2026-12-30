@@ -327,6 +327,17 @@ do
     local p=#r-(pages.api>=47 and 8 or 6)
     return r[p],r[p+1]
   end
+  local function osdPayload(r,i,f,edit)
+    if edit.xy~=f.xy then
+      local lo,hi,bottom=pages[5].bounds(r,i)
+      if not uint(edit.xy,1023) or edit.xy%32<lo or edit.xy%32>hi or floor(edit.xy/32)>bottom then
+        return nil,"Outside OSD canvas"
+      end
+    end
+    -- Keep live type bits and any unused profile flags outside the editor.
+    local value=u16(r,f.pos)+(edit.value-f.value)*2048+edit.xy-f.xy
+    return {osdItems[i][1],value%256,floor(value/256)}
+  end
   pages[5]=page("OSD",84,85,nil,function(r,add)
     if #r<10 or r[1]%2==0 or r[2]>2 then return "SD OSD unavailable" end
     local stats=11+2*r[8]
@@ -348,20 +359,13 @@ do
     end
   end,function(r,edits,i,original)
     for j,f in ipairs(original) do
-      local xy=edits[j].xy
-      if xy~=f.xy then
+      if edits[j].xy~=f.xy then
         if i and i~=j then return nil,"Change one item per save" end
-        local lo,hi,bottom=pages[5].bounds(r,j)
-        if not uint(xy,1023) or xy%32<lo or xy%32>hi or floor(xy/32)>bottom then
-          return nil,"Outside OSD canvas"
-        end
         i=j
       end
     end
     if not i then return nil,"Select an OSD item" end
-    local f=original[i]
-    local value=u16(r,f.pos)+(edits[i].value-f.value)*2048+edits[i].xy-f.xy
-    return {osdItems[i][1],value%256,floor(value/256)}
+    return osdPayload(r,i,original[i],edits[i])
   end)
   pages[5].single=true
   pages[5].bounds=function(r,i)
@@ -373,6 +377,33 @@ do
   end
   pages[5].coord=function(xy)
     return xy%32+32*floor(xy/1024),floor(xy/32)%32
+  end
+  pages[5].restore=function(raw,old)
+    local p=pages[5]
+    local live,err=p.decode(raw)
+    if not live then return nil,err end
+    local saved,why=p.decode(old)
+    if not saved then return nil,why end
+    if #raw~=#old or raw[1]~=old[1] or raw[2]~=old[2] or raw[8]~=old[8]
+        or pages.osdProfiles(raw)~=pages.osdProfiles(old) then
+      return nil,"Different OSD layout"
+    end
+    -- The word contains all profiles' visibility, independent of which one
+    -- is selected. Decode once and reuse unchanged fields across commands.
+    local jobs={}
+    for _,f in ipairs(live) do f.start=f.value end
+    for i,f in ipairs(live) do
+      local goal=saved[i]
+      if f.value~=goal.value or f.xy~=goal.xy then
+        local data,msg=osdPayload(raw,i,f,goal)
+        if not data then return nil,msg end
+        local fields={table.unpack(live)}
+        goal.start,goal.startXY=f.value,f.xy
+        fields[i]=goal
+        jobs[#jobs+1]={id=5,p=p,bytes=data,fields=fields,raw=raw}
+      end
+    end
+    return jobs
   end
 
   -- The FC owns the VTX table. Indices are not frequencies or mW.
@@ -393,6 +424,29 @@ do
     -- The 4-byte form intentionally omits all VTX table modification fields.
     return {(out[2]-1)*8+out[3]-1,0,out[4],out[5]}
   end)
+  pages[6].restore=function(raw,old)
+    local p=pages[6]
+    local fields,err=p.decode(raw)
+    if not fields then return nil,err end
+    local saved,why=p.decode(old)
+    if not saved then return nil,why end
+    -- The controller separately verifies the target band and power rows.
+    if raw[1]~=old[1] or raw[13]~=old[13] or raw[14]~=old[14] or raw[15]~=old[15] then
+      return nil,"Different VTX device or table"
+    end
+    local changed=false
+    for i,f in ipairs(fields) do
+      f.start=f.value
+      if not f.locked and f.value~=saved[i].value then
+        f.value=saved[i].value
+        changed=true
+      end
+    end
+    if not changed then return {} end
+    local data,msg=p.encode(raw,fields)
+    if not data then return nil,msg end
+    return {{id=6,p=p,bytes=data,fields=fields,raw=raw}}
+  end
 
   -- Betaflight 4.5: index, 8-byte name, letter, factory flag, channel
   -- count and little-endian frequencies. Custom tables may reorder rows.

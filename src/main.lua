@@ -92,6 +92,8 @@ local function dispatch(event,touch)
     local s=ui.slots
     local first=s.restore and 1 or 3
     if back or pressed(10,9,77,39) then home()
+    elseif s.restore and (page~=0 or pressed(10,297,460,23)) then
+      fc.browse(page~=0 and page or (x<240 and -1 or 1))
     elseif scroll~=0 or page~=0 then
       s.index=first+(s.index-first+scroll+page)%(6-first)
       dirty=true

@@ -58,12 +58,15 @@ for n,c in ipairs(cases) do
   local id,cmd=n+10,c[1]
   if n>1 then step(plus) end
   local original={table.unpack(db[cmd])}
+  -- Each confirmed write reads the other groups for its SD snapshot.
+  -- Opening and reopening a page must still make two independent live GETs.
+  local before=reads[cmd] or 0
   open(id)
   capture("offline-"..c[3])
-  assert(reads[cmd]==1)
+  assert(reads[cmd]==before+1)
   step(back) expect("home",id)
   open(id)
-  assert(reads[cmd]==2)
+  assert(reads[cmd]==before+2)
   if ui then
     assert(ui.index==1 and ui.fields[1].value==c[4] and ui.fields[1].start==c[4])
   end
@@ -73,10 +76,11 @@ for n,c in ipairs(cases) do
   local ids,rescue=reads[119],reads[135]
   step(plus) step(enter) step(nil,115) expect("dialog")
   if id==14 then
-    assert(reads[119]==ids+1 and reads[135]==rescue+1,"GPS Rescue capability not rechecked")
+    -- The backup read must not replace the independent GPS Rescue preflight.
+    assert(reads[119]==ids+1 and reads[135]==rescue+2,"GPS Rescue capability not rechecked")
   end
   assert(#writes==2*n and writes[2*n-1]==c[2] and writes[2*n]==250)
-  assert(reads[cmd]==4 and readback[cmd]==2*n,"Missing live comparison or readback")
+  assert(reads[cmd]==before+4 and readback[cmd]==2*n,"Missing live comparison or readback")
   assert(#db[cmd]==#original)
   for k,v in ipairs(original) do
     assert(db[cmd][k]==(c[5][k] or v),"Unexpected byte "..k.." in MSP "..cmd)
@@ -102,7 +106,7 @@ for _,missingMode in ipairs({true,false}) do
   step(plus) step(enter) step(nil,80) expect("dialog")
   db[119][6],db[135][26]=46,tail
   if ui then assert(ui.dialog.alert and not ui.dialog.go) end
-  assert(reads[119]==ids+1 and reads[135]==rescue+(missingMode and 0 or 1))
+  assert(reads[119]==ids+1 and reads[135]==rescue+(missingMode and 1 or 2))
   assert(#writes==expectedWrites and db[75][8]==1,"Invalid rescue selection was applied")
   step(enter) expect("home",14)
 end

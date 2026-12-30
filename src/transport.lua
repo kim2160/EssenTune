@@ -20,7 +20,7 @@ do
   end
 
   -- nil means a read. An empty table is a write with zero data (EEPROM).
-  -- MSP_VTXTABLE_BAND is a read with one index byte, never a SET.
+  -- Band and power table lookups are indexed GETs, never SETs.
   function bus.send(cmd, payload, band)
     if pending or not byte(cmd) or (payload ~= nil and type(payload) ~= "table") then
       return false
@@ -32,8 +32,8 @@ do
       pending={cmd=230,kind=REQ,body={2,230,160,150,bit32.bxor(2,230,160,150)},pos=1}
       return true
     end
-    if cmd==137 or band~=nil then
-      if cmd~=137 or payload or not byte(band) or band<1 or band>8 then return false end
+    if cmd==137 or cmd==138 or band~=nil then
+      if (cmd~=137 and cmd~=138) or payload or not byte(band) or band<1 or band>8 then return false end
       pending={cmd=cmd,kind=REQ,body={1,cmd,band,bit32.bxor(1,cmd,band)},pos=1}
       return true
     end

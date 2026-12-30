@@ -54,7 +54,7 @@ assert(#writes==0)
 confirm()
 assert(#writes==2 and writes[1]==202 and writes[2]==250)
 assert(db[112][1]==46 and db[112][5]==85)
-local base="/ACRO/010203040506070881C9330A_4.5.1_P1R1"
+local base="/ACRO/V2_010203040506070881C9330A_4.5.1_P1R1"
 assert(fstat(base.."_O.A") and fstat(base.."_O.B") and fstat(base.."_P.A"))
 key(enter)
 

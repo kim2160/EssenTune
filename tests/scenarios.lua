@@ -17,7 +17,9 @@ local function view(v)
   assert(ui.view==v,"Expected "..v..", got "..tostring(ui.view).." "..(ui.dialog and ui.dialog.title.." "..ui.dialog.lines[1] or ""))
 end
 local function settle(v)
-  for i=1,150 do
+  -- A multi-page restore checks the aircraft before each SET, then verifies
+  -- all changes after one EEPROM write. Stop as soon as the result appears.
+  for i=1,300 do
     if ui.view~="busy" then break end
     step()
   end
@@ -70,6 +72,19 @@ local function confirm()
 end
 local function stored(i)
   return tool.backup.load("010203040506070881C9330A","4.5.1","P1R1",i)
+end
+local function snapshotMatches(i)
+  local records=assert(stored(i))
+  for _,cmd in ipairs({112,111,92,94,140,84,135,136,32,56,75,44,88}) do
+    local size=cmd==44 and 32 or #db[cmd]
+    assert(records[cmd] and #records[cmd]==size,"Snapshot length MSP "..cmd)
+    for k=1,size do
+      assert(records[cmd][k]==db[cmd][k],"Snapshot mismatch MSP "..cmd.." byte "..k)
+    end
+  end
+  local band,power=db[88][2],db[88][4]
+  assert(table.concat(records[137],",")==table.concat(bands[band],","))
+  assert(table.concat(records[138],",")==table.concat({power,power*10,0,3,80,48,48+power},","))
 end
 -- Keep MSP page numbers independent of the position of a home tile.
 local slotForPage={7,3,4,8,6,5,2,7}
@@ -356,6 +371,7 @@ openSlots(9) row(3) save("backup")
 tap(372,290) settle("dialog") assert(ui.dialog.title=="Backup verified",ui.dialog.lines[1]) step(enter)
 view("home") save("saved")
 assert(not stored(1) and not stored(2) and stored(3)[112][1]==45)
+snapshotMatches(3)
 openSlots(9) assert(ui.slots.index==4)
 row(3) assert(ui.dialog.title=="Replace Custom 1?") save("replace")
 step(enter) view("slots") step(back)
@@ -419,7 +435,11 @@ assert(ui.dialog.title=="Restore Original?",ui.dialog.lines[1])
 local before=#writes
 local beforeRestore=db[112][1]
 confirm() assert(ui.dialog.title=="Saved and checked",ui.dialog.lines[1])
-assert(#writes==before+5 and db[112][1]==45 and db[111][1]==7 and db[94][33]==120)
+-- Slider calculation comes first. VTX stays last and nothing is applied
+-- without the one explicit EEPROM commit.
+assert(table.concat(writes,",",before+1)=="141,202,204,93,95,85,89,250")
+assert(db[112][1]==45 and db[111][1]==7 and db[94][33]==120)
+snapshotMatches(1)
 assert(stored(2)[112][1]==beforeRestore and stored(1)[112][1]==45)
 step(enter)
 openSlots(10) row(1) assert(ui.dialog.title=="Already matched") step(back) step(back)
@@ -459,7 +479,7 @@ step(enter) view("slots") step(back)
 assert(stored(3)[112][1]==45 and #writes==before)
 -- Unreadable files are visibly different from empty slots. Keep recovery
 -- local to the slot list and require explicit confirmation before replacing.
-local path="/ACRO/010203040506070881C9330A_4.5.1_P1R1_3.A"
+local path="/ACRO/V2_010203040506070881C9330A_4.5.1_P1R1_3.A"
 local broken=assert(io.open(path,"w"))
 assert(io.write(broken,"broken")) io.close(broken)
 openSlots(10) assert(ui.slots.state[5]=="bad")
@@ -527,7 +547,7 @@ step(enter)
 tool.init() land()
 before=#writes
 change(1) option()
-for i=1,50 do if #writes>before then break end step() end
+for i=1,100 do if #writes>before then break end step() end
 assert(#writes==before+1 and writes[#writes]==202)
 switch("AIR") view("flight")
 for i=1,42 do step() end

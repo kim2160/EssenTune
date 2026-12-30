@@ -4,7 +4,7 @@
 
 EdgeTX 컬러 조종기의 터치, 휠, 버튼으로 Betaflight 설정을 조절하세요. Lua 파일 하나로 화면 크기 네 가지와 MSP API 1.46~1.49를 자동으로 인식합니다.
 
-[**ESSENTUNE.lua 다운로드**](https://github.com/kim2160/EssenTune/releases/download/v1.2.0-beta.1/ESSENTUNE.lua) · [V1.2 Beta 릴리스 노트](https://github.com/kim2160/EssenTune/releases/tag/v1.2.0-beta.1) · [English](README.md) · [테마 14종](#테마-14종)
+[**ESSENTUNE.lua 다운로드**](https://raw.githubusercontent.com/kim2160/EssenTune/main/dist/ESSENTUNE.lua) · [이전 베타 릴리스 노트](https://github.com/kim2160/EssenTune/releases/tag/v1.2.0-beta.1) · [English](README.md) · [테마 14종](#테마-14종)
 
 EssenTune은 [Betaflight 공식 TX Lua Scripts 1.8.0](https://github.com/betaflight/betaflight-tx-lua-scripts/releases/tag/1.8.0)의 설정 항목과 MSP 통신 방식을 출발점으로 삼았습니다. 컬러 조종기에서 세 축의 값을 한눈에 비교하고, 터치나 휠로 편집한 뒤 변경 전후를 확인할 수 있도록 화면과 조작 방식을 새로 설계했습니다. 14종 테마, 네 글자 로고, 기체별 백업과 복구, 아밍 시 읽기 전용 계기판을 하나의 Lua 도구에 담았습니다. Betaflight 및 EdgeTX와 독립적으로 개발한 커뮤니티 프로젝트입니다.
 
@@ -48,7 +48,7 @@ CRSF 텔레메트리와 MSP 전송을 지원하는 ExpressLRS 또는 Crossfire �
 
 ## 설치
 
-1. [**ESSENTUNE.lua**](https://github.com/kim2160/EssenTune/releases/download/v1.2.0-beta.1/ESSENTUNE.lua) 한 파일만 받아 조종기 SD 카드의 `/SCRIPTS/TOOLS/ESSENTUNE.lua` 경로에 복사하세요.
+1. [**ESSENTUNE.lua**](https://raw.githubusercontent.com/kim2160/EssenTune/main/dist/ESSENTUNE.lua) 한 파일만 받아 조종기 SD 카드의 `/SCRIPTS/TOOLS/ESSENTUNE.lua` 경로에 복사하세요.
 2. 기체를 디스암하고 EdgeTX 모델의 **Telemetry → Discover new sensors**에서 비행 모드 센서 `FM`을 확인하세요.
 3. SYS → Tools → **EssenTune**을 엽니다. 디스암 상태에서 도구가 [MSP_NAME](https://github.com/betaflight/betaflight/blob/4.5.1/src/main/msp/msp.c#L1154-L1161)으로 FC에 저장된 기체 이름을 읽습니다. 이름이 비어 있으면 [Betaflight OSD와 같은 표시 문구](https://github.com/betaflight/betaflight/blob/4.5.1/src/main/osd/osd_elements.c#L860-L868)인 `CRAFT_NAME`을 사용합니다. 이름 응답이 없을 때도 이 문구를 표시합니다. 기체에 이름을 써 넣지 않으며 백업은 FC UID로 구분합니다.
 4. **Back up**에서 빈 Custom 슬롯에 현재 튜닝 값을 저장하세요. 항목을 탭하거나 휠로 선택해 **ENT**를 누르면 편집할 수 있습니다. **Done**은 초안에 반영하고 **Change Review → Save to FC**는 기체에 저장을 요청합니다. 확인창의 기본 선택은 **Cancel**입니다.
@@ -78,7 +78,7 @@ CRSF 텔레메트리와 MSP 전송을 지원하는 ExpressLRS 또는 Crossfire �
 
 ![Pulse 테마 첫 화면 오른쪽 아래의 다음 페이지 화살표와 두 번째 화면 왼쪽 아래의 돌아가기 화살표](dist/EssenTune-Home.png)
 
-**GPS Rescue**, **GPS PIDs**, **Battery**, **Failsafe**, **Receiver**는 처음 선택할 때 읽고 다음 진입 때도 실제 값을 확인합니다. 이 다섯 메뉴는 튜닝 백업과 복구 범위에서 제외됩니다. [공식 Lua와의 기능 비교](docs/official-comparison.ko.md)
+**GPS Rescue**, **GPS PIDs**, **Battery**, **Failsafe**, **Receiver**는 처음 선택할 때 읽고 다음 진입 때도 실제 값을 확인합니다. 다섯 메뉴 모두 기체에서 유효한 값을 읽을 수 있으면 백업·복구할 수 있습니다. [공식 Lua와의 기능 비교](docs/official-comparison.ko.md)
 
 - **GPS Rescue**는 복귀 동작을 조절합니다. 안전 검사와 위치 확정 전 아밍 허용은 읽기 전용입니다. **Failsafe**의 2단계 절차는 별도로 지정합니다. GPS Rescue를 2단계 절차로 저장할 때 FC가 해당 모드를 제공하는지 확인하고 복귀 설정값을 검사합니다. GPS 수신이나 실제 복귀 가능 여부까지 판단할 수는 없습니다. 1.49에서 AP hover가 Auto이면 기존 값을 보존하기 위해 GPS Rescue 저장을 차단합니다.
 - **Battery**에서 셀 최소·경고·최대 전압과 용량을 조절합니다. FC가 배터리 전압을 ADC로 측정하며 유효한 보정값을 보내면 다섯 번째 항목에 **VBAT Scale**이 나타납니다. 전압 보정값은 **모든 배터리 프로필에 공통**이며 전류 센서 설정은 유지됩니다. API 1.48부터 나머지 네 항목은 활성 배터리 프로필에 적용됩니다.
@@ -143,7 +143,7 @@ CRSF 텔레메트리와 MSP 전송을 지원하는 ExpressLRS 또는 Crossfire �
 
 ## 메뉴별 범위
 
-- **Status**는 디스암 상태에서도 전압, 전류, 사용량, 링크 품질, 고도, GPS 등 수신 정보를 읽기 전용으로 보여 줍니다. Back 또는 EXIT 키로 돌아옵니다. **Profiles**에서 PID와 Rate 중 한 프로필씩 바꿉니다.
+- **Status**는 디스암 상태에서도 전압, 전류, 사용량, 링크 품질, 고도, GPS 등 수신 정보를 읽기 전용으로 보여 줍니다. Back 또는 EXIT 키로 돌아옵니다. **Profiles**에서 기체에 저장해 둔 PID 또는 Rate 프로필 번호를 선택합니다. 예를 들어 **Rate profile → 2 → Change Review → Save to FC**를 선택하면 기존 Rate 2가 활성화됩니다. **Rates**에서는 활성 프로필의 값을 수정합니다. **OSD**에서는 각 항목의 표시 대상과 위치를 편집할 수 있지만 활성 OSD 프로필 번호를 바꿀 수는 없습니다.
 - **PIDs**에서 상단 화살표나 PAGE로 Gains, Control, TPA를 전환합니다. Gains에서 Roll, Pitch, Yaw의 P, I, D, FF를 비교합니다. 1.46은 D max와 D min을, 1.47부터는 D와 D max를 표시합니다. 예전 More의 고급 설정은 Control과 TPA에 통합했습니다. PID와 Advanced PID 두 응답이 모두 필요합니다.
 - **Rates**에는 현재 방식의 축별 계수와 스틱 입력에 따른 목표 회전 속도, 스로틀 미리보기가 있습니다. 실제 측정치는 아닙니다. Quick 모드에서 Expo가 0이 아니면 FC의 추가 플래그를 알 수 없어 해당 곡선을 생략합니다. 스로틀은 일반적인 Scale·Clip 적용 예시이며 RPM 리미터 등은 반영하지 않습니다. **Rates → Rate type**에서 방식 변경을 확인하면 세 축의 계수 9개에 공식 TX Lua의 해당 방식 기본값을 적용하고 스로틀 설정은 유지합니다. 저장 전에 원래 방식으로 되돌리면 처음 읽은 계수가 복원됩니다.
 - **Tuning** 슬라이더와 **Filters** 주파수는 FC 응답에 따라 표시합니다. 슬라이더 저장은 수동 튜닝과 충돌하는지 먼저 검사합니다. 자동 튜닝은 기존 PID와 필터를 다시 계산할 수 있습니다.
@@ -154,15 +154,20 @@ CRSF 텔레메트리와 MSP 전송을 지원하는 ExpressLRS 또는 Crossfire �
 
 ![백업 선택, 복구 선택, 덮어쓰기 및 변경 검토](dist/EssenTune-Backups.png)
 
-동기화가 끝나면 홈의 페이지 번호 아래에 현재 기체의 저장된 슬롯 수가 표시됩니다. 이름이 같거나 비어 있어도 FC의 전체 UID, 펌웨어 버전, PID 및 Rate 프로필 조합별로 파일을 구분합니다. 상단의 FC 식별자는 확인하기 쉽도록 UID 끝 8자만 표시합니다.
+동기화가 끝나면 홈의 페이지 번호 아래에 현재 기체의 저장된 슬롯 수가 표시됩니다. 이름이 같거나 비어 있어도 FC의 전체 UID, 펌웨어 버전, PID 및 Rate 프로필 조합과 지원 기체의 활성 배터리 프로필별로 파일을 구분합니다. 상단의 FC 식별자는 확인하기 쉽도록 UID 끝 8자만 표시합니다.
 
 | 슬롯 | 기록 시점 | 다시 저장할 때 |
 |---|---|---|
 | Original | 이 버전의 도구로 첫 FC 쓰기를 시도하기 직전 | 최초 값을 보존합니다. 사용자가 덮어쓸 수 없습니다. |
 | Previous | FC 설정 저장 또는 복구를 실행하기 직전 | 직전 상태로 갱신합니다. Previous를 복구하면 두 상태가 서로 바뀝니다. |
-| Custom 1, 2, 3 | Back up에서 사용자가 선택하고 확인한 시점 | 이미 저장된 슬롯은 Replace로 한 번 더 확인합니다. 이전 버전 백업은 Custom 1에서 읽습니다. |
+| Custom 1, 2, 3 | Back up에서 사용자가 선택하고 확인한 시점 | 이미 저장된 슬롯은 Replace로 한 번 더 확인합니다. 편집 중인 값을 넣으려면 먼저 Save to FC로 저장하세요. |
 
-**복구 범위는 PIDs, Advanced PID, Rates, Filters에서 이 도구가 편집할 수 있는 값입니다.** 슬라이더 위치, OSD, VTX, 프로필 선택과 나머지 FC 설정은 복구되지 않습니다. OSD, VTX나 프로필을 저장할 때도 그 시점의 튜닝 값으로 Previous가 갱신됩니다. 프로필 전환 직전 백업은 전환 전 조합에 속합니다. 오래 두고 싶은 설정은 Custom에 보관하세요.
+**새 백업으로 시작하세요.** main 브랜치의 Lua는 새 V2 형식을 사용합니다. 이전 베타 릴리스로 저장한 파일은 그대로 두고 목록에 표시하지 않습니다.
+
+- **백업 범위**는 현재 프로필에서 읽을 수 있는 최대 13개 그룹입니다. 기본·고급 PID, Rates와 레이트 방식, Filters, Tuning 슬라이더, SD OSD 18개 항목의 위치와 표시 대상, VTX, GPS Rescue, GPS PIDs, Battery, VBAT Scale, Failsafe, Receiver가 포함됩니다. 수신기 바인딩 정보는 저장하거나 덮어쓰지 않습니다.
+- **Back up**은 기체에서 다시 읽은 값을 저장합니다. 지원하지 않거나 읽을 수 없는 그룹은 건너뜁니다. 나중에 읽을 수 있게 된 그룹은 다음 FC 쓰기 직전에 Original에 처음 한 번 추가합니다. 이미 기록한 값은 유지합니다. 저장 전 전체 설정을 읽으므로 저장 시간이 늘어날 수 있습니다.
+- **Restore**는 슬롯과 기체의 현재 값을 비교합니다. 변경 목록과 건너뛸 항목을 검토한 후 확인하세요. 슬라이더 변경으로 게인이 다시 계산되면 PID와 필터를 함께 복원합니다. VTX는 저장 당시의 밴드·출력 표와 대조합니다. 영상이 끊길 수 있으니 저장 후 연결과 전원 재시작 안내를 확인하세요.
+- **Restore → PAGE** 또는 화면 하단 화살표와 스와이프로 다른 PID·Rate 조합을 찾아볼 수 있습니다. 다른 조합에 속한 슬롯을 선택하면 해당 프로필 전환을 먼저 확인합니다. 전환 후 Restore를 다시 열어 값을 검토하고 복구하세요. 배터리 프로필은 전환하지 않습니다. 기체 전체 설정은 별도로 Betaflight Configurator에서 백업하세요.
 
 - 연결하거나 편집 화면을 열기만 하면 자동 백업이 생성되지 않습니다. 확인 취소, 입력 오류, 차이가 없는 복구에서도 기존 백업을 유지합니다. 편집기의 `Orig`는 화면을 열 때 읽은 값이며 `Original`은 SD 카드에 보관한 첫 상태입니다. 기체 출고 설정과 다를 수 있습니다.
 - 예를 들어 Roll P가 45일 때 50, 55 순서로 저장하면 Original은 45, Previous는 50이 됩니다. Original로 복구하면 Roll P가 45가 되고 Previous에 55가 남습니다.
@@ -207,6 +212,7 @@ python ports/demo_check.py
 python ports/demo_backend.py
 python ports/scale_check.py
 python ports/multiversion.py
+python ports/restore_all.py
 python ports/version_controls.py
 python ports/latency.py
 python ports/filters.py

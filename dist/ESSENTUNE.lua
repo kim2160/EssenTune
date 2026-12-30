@@ -291,7 +291,7 @@ do
   end
 
   -- nil means a read. An empty table is a write with zero data (EEPROM).
-  -- MSP_VTXTABLE_BAND is a read with one index byte, never a SET.
+  -- Band and power table lookups are indexed GETs, never SETs.
   function bus.send(cmd, payload, band)
     if pending or not byte(cmd) or (payload ~= nil and type(payload) ~= "table") then
       return false
@@ -303,8 +303,8 @@ do
       pending={cmd=230,kind=REQ,body={2,230,160,150,bit32.bxor(2,230,160,150)},pos=1}
       return true
     end
-    if cmd==137 or band~=nil then
-      if cmd~=137 or payload or not byte(band) or band<1 or band>8 then return false end
+    if cmd==137 or cmd==138 or band~=nil then
+      if (cmd~=137 and cmd~=138) or payload or not byte(band) or band<1 or band>8 then return false end
       pending={cmd=cmd,kind=REQ,body={1,cmd,band,bit32.bxor(1,cmd,band)},pos=1}
       return true
     end
@@ -740,6 +740,17 @@ do
     local p=#r-(pages.api>=47 and 8 or 6)
     return r[p],r[p+1]
   end
+  local function osdPayload(r,i,f,edit)
+    if edit.xy~=f.xy then
+      local lo,hi,bottom=pages[5].bounds(r,i)
+      if not uint(edit.xy,1023) or edit.xy%32<lo or edit.xy%32>hi or floor(edit.xy/32)>bottom then
+        return nil,"Outside OSD canvas"
+      end
+    end
+    -- Keep live type bits and any unused profile flags outside the editor.
+    local value=u16(r,f.pos)+(edit.value-f.value)*2048+edit.xy-f.xy
+    return {osdItems[i][1],value%256,floor(value/256)}
+  end
   pages[5]=page("OSD",84,85,nil,function(r,add)
     if #r<10 or r[1]%2==0 or r[2]>2 then return "SD OSD unavailable" end
     local stats=11+2*r[8]
@@ -761,20 +772,13 @@ do
     end
   end,function(r,edits,i,original)
     for j,f in ipairs(original) do
-      local xy=edits[j].xy
-      if xy~=f.xy then
+      if edits[j].xy~=f.xy then
         if i and i~=j then return nil,"Change one item per save" end
-        local lo,hi,bottom=pages[5].bounds(r,j)
-        if not uint(xy,1023) or xy%32<lo or xy%32>hi or floor(xy/32)>bottom then
-          return nil,"Outside OSD canvas"
-        end
         i=j
       end
     end
     if not i then return nil,"Select an OSD item" end
-    local f=original[i]
-    local value=u16(r,f.pos)+(edits[i].value-f.value)*2048+edits[i].xy-f.xy
-    return {osdItems[i][1],value%256,floor(value/256)}
+    return osdPayload(r,i,original[i],edits[i])
   end)
   pages[5].single=true
   pages[5].bounds=function(r,i)
@@ -786,6 +790,33 @@ do
   end
   pages[5].coord=function(xy)
     return xy%32+32*floor(xy/1024),floor(xy/32)%32
+  end
+  pages[5].restore=function(raw,old)
+    local p=pages[5]
+    local live,err=p.decode(raw)
+    if not live then return nil,err end
+    local saved,why=p.decode(old)
+    if not saved then return nil,why end
+    if #raw~=#old or raw[1]~=old[1] or raw[2]~=old[2] or raw[8]~=old[8]
+        or pages.osdProfiles(raw)~=pages.osdProfiles(old) then
+      return nil,"Different OSD layout"
+    end
+    -- The word contains all profiles' visibility, independent of which one
+    -- is selected. Decode once and reuse unchanged fields across commands.
+    local jobs={}
+    for _,f in ipairs(live) do f.start=f.value end
+    for i,f in ipairs(live) do
+      local goal=saved[i]
+      if f.value~=goal.value or f.xy~=goal.xy then
+        local data,msg=osdPayload(raw,i,f,goal)
+        if not data then return nil,msg end
+        local fields={table.unpack(live)}
+        goal.start,goal.startXY=f.value,f.xy
+        fields[i]=goal
+        jobs[#jobs+1]={id=5,p=p,bytes=data,fields=fields,raw=raw}
+      end
+    end
+    return jobs
   end
 
   -- The FC owns the VTX table. Indices are not frequencies or mW.
@@ -806,6 +837,29 @@ do
     -- The 4-byte form intentionally omits all VTX table modification fields.
     return {(out[2]-1)*8+out[3]-1,0,out[4],out[5]}
   end)
+  pages[6].restore=function(raw,old)
+    local p=pages[6]
+    local fields,err=p.decode(raw)
+    if not fields then return nil,err end
+    local saved,why=p.decode(old)
+    if not saved then return nil,why end
+    -- The controller separately verifies the target band and power rows.
+    if raw[1]~=old[1] or raw[13]~=old[13] or raw[14]~=old[14] or raw[15]~=old[15] then
+      return nil,"Different VTX device or table"
+    end
+    local changed=false
+    for i,f in ipairs(fields) do
+      f.start=f.value
+      if not f.locked and f.value~=saved[i].value then
+        f.value=saved[i].value
+        changed=true
+      end
+    end
+    if not changed then return {} end
+    local data,msg=p.encode(raw,fields)
+    if not data then return nil,msg end
+    return {{id=6,p=p,bytes=data,fields=fields,raw=raw}}
+  end
 
   -- Betaflight 4.5: index, 8-byte name, letter, factory flag, channel
   -- count and little-endian frequencies. Custom tables may reorder rows.
@@ -1026,13 +1080,14 @@ do
   pages[15].reboot=true
 end
 
--- EdgeTX SD snapshots. The file stores MSP reply bytes, never executable Lua.
+-- EdgeTX SD snapshots. The file stores binary records, never executable Lua.
 local backup = {}
 do
   local dirName = "/ACRO"
   local pack, unpackData, byte = string.pack, string.unpack, string.byte
   local match, sub = string.match, string.sub
-  -- Custom 1 retains the original ACRO1 filename and header for existing cards.
+  local maxRecords, maxBytes = 32, 4096
+  -- Use a separate namespace so earlier tuning-only files remain untouched.
   -- Slot suffixes are also covered by the checksum, not just the filename.
   local suffix = {"_O","_P","","_2","_3"}
   local function keyFor(uid, version, slot, index)
@@ -1040,69 +1095,87 @@ do
     if type(uid) ~= "string" or #uid ~= 24 or not match(uid,"^[A-F0-9]+$")
       or match(uid,"^0+$") or match(uid,"^F+$") then return nil, "Invalid FC UID" end
     if type(version) ~= "string" or #version > 14 or not match(version,"^%d+%.%d+%.%d+$")
-      or type(slot) ~= "string" or not match(slot,"^P%d%d?R%d%d?$") then
+      or type(slot) ~= "string" or not (match(slot,"^P%d%d?R%d%d?$")
+        or match(slot,"^P%d%d?R%d%d?B[1-3]$")) then
       return nil, "Invalid FC version or profile"
     end
-    return uid .. "_" .. version .. "_" .. slot .. suffix[index]
+    return "V2_" .. uid .. "_" .. version .. "_" .. slot .. suffix[index]
+  end
+  local function headerFor(key)
+    return "ACRO2:" .. key .. ":"
   end
 
   -- Adler-32 covers the format, FC, firmware, profiles, revision and records.
   local function check(s, n)
     local a, b = 1, 0
+    -- Even 4092 bytes of 0xff keep b below signed 32-bit overflow.
     for i=1,n do
-      a = (a + byte(s,i)) % 65521
-      b = (b + a) % 65521
+      a = a + byte(s,i)
+      b = b + a
     end
-    return pack("<I2I2", a, b)
+    return pack("<I2I2", a % 65521, b % 65521)
   end
 
-  local function encode(records)
+  -- Keep existing Original records packed. Never replace their contents.
+  local function encode(records,key,parts)
     if type(records) ~= "table" then return end
+    parts = parts or {}
     local ids = {}
-    for id, data in pairs(records) do
-      if #ids >= 12 or type(id) ~= "number" or id < 1 or id > 65535 or id % 1 ~= 0
-        or type(data) ~= "table" or #data < 1 or #data > 320 then return end
-      local n = 0
-      for k,v in pairs(data) do
-        if type(k) ~= "number" or k < 1 or k > #data or k % 1 ~= 0
-          or type(v) ~= "number" or v < 0 or v > 255 or v % 1 ~= 0 then return end
-        n = n + 1
-      end
-      if n ~= #data then return end
+    local size = #headerFor(key)+9 -- revision, record count and checksum
+    for id,chunk in pairs(parts) do
       ids[#ids+1] = id
+      size = size + #chunk
+    end
+    local prior = #ids
+    for id, data in pairs(records) do
+      if not parts[id] then
+        if #ids >= maxRecords or type(id) ~= "number" or id < 1 or id > 65535 or id % 1 ~= 0
+          or type(data) ~= "table" or #data < 1 or #data > 320 then return end
+        size = size + 4 + #data
+        if size > maxBytes then return end
+        local n = 0
+        for k,v in pairs(data) do
+          if type(k) ~= "number" or k < 1 or k > #data or k % 1 ~= 0
+            or type(v) ~= "number" or v < 0 or v > 255 or v % 1 ~= 0 then return end
+          n = n + 1
+        end
+        if n ~= #data then return end
+        ids[#ids+1] = id
+        parts[id] = pack("<I2I2", id, #data) .. string.char(table.unpack(data))
+      end
     end
     if #ids == 0 then return end
+    if prior == #ids then return false end -- no missing records
     table.sort(ids)
-    for i,id in ipairs(ids) do
-      local data = records[id]
-      ids[i] = pack("<I2I2", id, #data) .. string.char(table.unpack(data))
-    end
+    for i,id in ipairs(ids) do ids[i] = parts[id] end
     return string.char(#ids) .. table.concat(ids)
   end
 
-  -- The entire largest valid file is under 4 KiB. Never trust a size from SD.
+  -- Read one byte past the cap to detect oversize files.
   local function read(path)
     local f = io.open(path, "r")
     -- An existing but unreadable file must never look like an empty Original.
     if not f then return fstat(path) and "" or nil end
-    local s = io.read(f, 4097)
+    local s = io.read(f, maxBytes+1)
     io.close(f)
     return s or ""
   end
 
-  local function parse(s, header, out)
-    if not s or #s > 4096 or #s < #header+14 or sub(s,1,#header) ~= header then return end
+  local function parse(s, header, out, packed)
+    if not s or #s > maxBytes or #s < #header+14 or sub(s,1,#header) ~= header then return end
     local last = #s-4
-    if check(s,last) ~= sub(s,last+1) then return end
+    -- Only latest() passes a raw file. Both extraction paths reuse the
+    -- verified immutable string it returns, without hashing it again.
+    if not out and check(s,last) ~= sub(s,last+1) then return end
     local revision, count, pos = unpackData("<I4B", s, #header+1)
-    if revision < 1 or revision > 2147483647 or count < 1 or count > 12 then return end
+    if revision < 1 or revision > 2147483647 or count < 1 or count > maxRecords then return end
     local prev = 0
     for i=1,count do
       if pos+3 > last then return end
       local cmd,len = unpackData("<I2I2", s, pos)
       pos = pos+4
       if cmd <= prev or len < 1 or len > 320 or pos+len-1 > last then return end
-      if out then out[cmd] = {byte(s,pos,pos+len-1)} end
+      if out then out[cmd] = packed and sub(s,pos-4,pos+len-1) or {byte(s,pos,pos+len-1)} end
       prev, pos = cmd, pos+len
     end
     if pos == last+1 then return revision end
@@ -1112,11 +1185,12 @@ do
   -- untouched until the next save, including if the current write is torn.
   local function latest(key)
     local path = dirName .. "/" .. key
-    local header = "ACRO1:" .. key .. ":"
+    local header = headerFor(key)
     local a,b = read(path..".A"), read(path..".B")
-    local ra,rb = parse(a,header) or 0, parse(b,header) or 0
-    if ra > rb then return a,ra,path..".B",header,rb end
-    return b or a,rb,path..".A",header,ra
+    local ra = parse(a,header) or 0
+    local rb = a==b and ra or parse(b,header) or 0
+    if ra > rb then return a,ra,path..".B",header,rb,path..".A" end
+    return b or a,rb,path..".A",header,ra,path..".B"
   end
 
   local function writeVerified(path,s)
@@ -1128,8 +1202,8 @@ do
     return true
   end
 
-  local function prepare(records)
-    local payload = encode(records)
+  local function prepare(records,key)
+    local payload = encode(records,key)
     if not payload then return nil,"Invalid backup data" end
     local rc = mkdir(dirName)
     if rc ~= 0 and rc ~= 8 then return nil,"SD folder unavailable" end
@@ -1156,29 +1230,40 @@ do
     if index~=3 and index~=4 and index~=5 then return nil,"Select a Custom slot" end
     local key,err = keyFor(uid,version,slot,index)
     if not key then return nil,err end
-    local payload,why = prepare(records)
+    local payload,why = prepare(records,key)
     if not payload then return nil,why end
     return rotate(key,payload,expected)
   end
 
   -- Only the pre-write guard may create Original or rotate Previous. Never
   -- rebuild an existing Original from today's FC values, even after SD damage.
-  function backup.protect(uid,version,slot,records)
+  function backup.protect(uid,version,slot,records,initialRecords)
     local original,err = keyFor(uid,version,slot,1)
     if not original then return nil,err end
     local previous = keyFor(uid,version,slot,2)
-    local payload,why = prepare(records)
+    local payload,why = prepare(records,previous)
     if not payload then return nil,why end
-    local s,rev,path,header,other = latest(original)
+    local s,rev,path,header,other,mirror = latest(original)
+    local addition
     if rev==0 then
       if s or latest(previous) then return nil,"Original unavailable. Check SD." end
-      s = record(header,1,payload)
+      addition = payload
+    elseif initialRecords ~= nil then
+      local parts = {}
+      parse(s,header,parts,true)
+      addition = encode(initialRecords,original,parts)
+      if addition==nil then return nil,"Invalid Original data" end
+    end
+    if addition then
+      -- Verify the new revision on the inactive side before touching the
+      -- last good copy. A later call heals a torn mirror, even after reboot.
+      if rev >= 2147483647 then return nil,"Backup limit reached" end
+      s = record(header,rev+1,addition)
       local ok,msg = writeVerified(path,s)
       if not ok then return nil,msg end
-      path = dirName .. "/" .. original .. ".B"
+      path = mirror
     end
-    if other==0 then
-      -- Mirror the first snapshot, or repair ONLY a failed copy from its twin.
+    if addition or other<rev then
       local ok,msg = writeVerified(path,s)
       if not ok then return nil,msg end
     end
@@ -1280,6 +1365,9 @@ do
     [225]=135,[226]=136,[33]=32,[76]=75,[45]=44}
   local function read(cmd,band)
     if cmd==137 then return bandRow(band) end
+    if cmd==138 and band and band>=1 and band<=4 then
+      return {band,band*10,0,3,80,48,48+band}
+    end
     if cmd==230 then
       local out={12,table.unpack(db[160])}
       out[14]=#db[150]
@@ -1343,7 +1431,7 @@ do
     return p.cmd,nil,"FC rejected"
   end
 
-  -- Compact, immutable copies of the four tuning records for each slot.
+  -- Compact, immutable copies of the available records for each slot.
   local function bank(uid,version,slot)
     if not demo.active then return end
     local key=uid.."_"..version.."_"..slot
@@ -1360,10 +1448,15 @@ do
     if b and b[i] then return "ready",b[i].rev end
     return "empty",-1
   end
-  function slots.protect(uid,version,slot,records)
+  function slots.protect(uid,version,slot,records,initial)
     local b=bank(uid,version,slot)
     if not b then return nil,"Demo ended" end
     if not b[1] then put(b,1,records) end
+    if initial then
+      for id,t in pairs(initial) do
+        if not b[1].data[id] then b[1].data[id]=string.char(table.unpack(t)) end
+      end
+    end
     put(b,2,records)
     return true
   end
@@ -1758,19 +1851,22 @@ local function preload(ready)
   end
   read(1)
 end
-local function updateBackup()
+local function backupSlot(pair)
+  return (pair or fc.slot)..(fc.battery and "B"..fc.battery or "")
+end
+local function updateBackup(pair)
   local state,rev,count,bad={},{},0,false
   for i=1,#slotNames do
-    state[i],rev[i]=backup.state(fc.uid,fc.version,fc.slot,i)
+    state[i],rev[i]=backup.state(fc.uid,fc.version,backupSlot(pair),i)
     if state[i]=="ready" then count=count+1 end
     if state[i]=="bad" then bad=true end
   end
-  backupText=bad and "Check SD" or count.." / 5 saved"
+  if not pair or pair==fc.slot then backupText=bad and "Check SD" or count.." / 5 saved" end
   return state,rev
 end
 local function showSlots()
   local s=ui.slots
-  s.state,s.rev=updateBackup()
+  s.state,s.rev=updateBackup(s.pair)
   if not s.index then
     s.index=s.restore and 1 or 3
     local preferred=s.restore and "ready" or "empty"
@@ -1780,6 +1876,16 @@ local function showSlots()
   end
   ui.dialog=nil
   view("slots")
+end
+-- Browse profiles on the SD card without changing the aircraft. Keep the
+-- active battery profile fixed: this tool cannot switch battery profiles.
+function fc.browse(direction)
+  local s=ui.slots
+  local pid,rate=string.match(s.pair or fc.slot,"^P(%d)R(%d)$")
+  local n=((tonumber(pid)-1)*fc.rateCount+tonumber(rate)-1+direction)%(fc.pidCount*fc.rateCount)
+  s.pair="P"..(1+floor(n/fc.rateCount)).."R"..(1+n%fc.rateCount)
+  s.index=nil
+  showSlots()
 end
 local function sdFailure(why)
   updateBackup()
@@ -1896,33 +2002,73 @@ local function verifySession(nextStep)
     checkUID(function() checkState(nextStep) end)
   end,true)
 end
--- Only settings with independently reproducible round trips are included.
--- Do not restore profiles, VTX, OSD or sliders as a side effect of this set.
-local group={1,2,4,8}
-local function collect(ids,cb)
-  local data={}
+-- The first four records are required. Optional peripherals vary by build.
+-- Restore slider calculations before raw gains, Rescue before Failsafe,
+-- and the potentially disruptive VTX last.
+local group={1,2,4,8,3,5,11,12,13,16,14,15,6}
+local restoreOrder={3,1,2,4,8,5,11,12,13,16,14,15,6}
+local function collect(cb)
+  local data,missing={},{}
   local function read(i)
-    if not ids[i] then return cb(data) end
-    local page=pages[ids[i]]
-    waitFor("Reading "..page.name)
-    request(page.read,function(raw)
-      local fields,err=page.decode(raw)
-      if not fields then return reject(err) end
-      data[page.read]=raw
+    local id=group[i]
+    if not id then return cb(data,missing) end
+    local p=pages[id]
+    local function more()
+      if not data[p.read] then missing[#missing+1]=p.name end
       read(i+1)
+    end
+    if id==16 and (not data[32] or data[32][6]~=1) then return more() end
+    waitFor("Reading "..p.name.."  "..i.."/"..#group)
+    if i>4 then fc.optional=p.read end
+    request(p.read,function(raw)
+      local fields,err=p.decode(raw)
+      if not fields then
+        if i<=4 then return reject(err or "Invalid snapshot") end
+        return more()
+      end
+      if id~=6 then data[p.read]=raw return more() end
+      -- These are the exact rows referenced by the active config, not a
+      -- presumed standard band order or an inferred numeric power level.
+      request(137,function(row)
+        if not row or not pages.bandInfo(row,raw[2],raw[14]) then return more() end
+        fc.optional=138
+        request(138,function(level)
+          if level and #level==7 and level[1]==raw[4] and level[4]==3 then
+            data[88],data[137],data[138]=raw,row,level
+          end
+          more()
+        end,nil,raw[4])
+      end,nil,raw[2])
     end)
   end
   read(1)
 end
+local function archived(live)
+  -- Keep receiver pairing data off the card and out of any restore payload.
+  local records={}
+  for cmd,r in pairs(live) do
+    records[cmd]=cmd==44 and {table.unpack(r,1,32)} or r
+  end
+  return records
+end
+local function coverage(missing)
+  return (#group-#missing).." / "..#group.." setting groups saved"
+end
 local function snapshot(index,revision)
-  collect(group,function(records)
+  collect(function(records,missing)
     checkUID(function()
       checkState(function()
-        local ok,err=backup.save(fc.uid,fc.version,fc.slot,records,index,revision)
+        local slot=backupSlot()
+        local ok,err=backup.save(fc.uid,fc.version,slot,archived(records),index,revision)
         if not ok then return sdFailure(err) end
         updateBackup()
-        dialog("Backup verified",{"Aircraft  "..string.sub(fc.uid,17).."    /    "..fc.slot,
-          "PIDs, rates, filters and advanced PID",slotNames[index]..(demo.active and " saved until demo ends." or " saved on the SD card.")})
+        local lines={"Aircraft  "..string.sub(fc.uid,17).."    /    "..slot,coverage(missing),
+          slotNames[index]..(demo.active and " saved until demo ends." or " saved on the SD card.")}
+        if #missing>0 then
+          lines[4]="Skipped: "..table.concat(missing,", ",1,math.min(3,#missing))
+          if #missing>3 then lines[5]=table.concat(missing,", ",4) end
+        end
+        dialog("Backup verified",lines)
       end)
     end)
   end)
@@ -1946,8 +2092,8 @@ local function preview(id)
   elseif id==6 and not knownBands(fields) then return end
   ui.preview,ui.raw,ui.fields=true,c[id],remember(fields)
 end
-local function jobEntry(i,raw,fields)
-  if changed(fields)==0 then return end
+local function jobEntry(i,raw,fields,force)
+  if not force and changed(fields)==0 then return end
   local p=pages[i]
   local bytes,err=p.encode(raw,fields)
   if not bytes then return nil,err or "Unsupported setting" end
@@ -1965,7 +2111,7 @@ local function checkReadback(job,index)
     local reboot=false
     for _,j in ipairs(job) do if j.p.reboot then reboot=true end end
     if job[1].id==7 then
-      fc.slot=afterSlot(job[1])
+      fc.slot=afterSlot(job[#job])
       fc.cache={uid=fc.uid,slot=fc.slot,verified=true}
     end
     updateBackup()
@@ -1975,13 +2121,27 @@ local function checkReadback(job,index)
     end
     dialog("Saved and checked",{"Aircraft  "..string.sub(fc.uid,17).."    /    "..fc.slot,
        "The FC returned the requested values.",
-       reboot and "Power cycle the FC before use." or "Settings verified."})
+       job.switch and "Open Restore to review this profile." or
+         reboot and "Power cycle the FC before use." or "Settings verified."})
     return
   end
   waitFor("Verifying "..item.p.name)
   local function verified(raw)
     local fields,err=item.p.decode(raw)
     if not fields then return reject(err) end
+    -- One OSD reply covers every anchor in this job. Compare the packed
+    -- position, visibility and preserved type bits for each SET.
+    if item.id==5 then
+      local cursor=index
+      while job[cursor] and job[cursor].id==5 do
+        local bytes=job[cursor].bytes
+        local pos=11+2*bytes[1]
+        if raw[pos]~=bytes[2] or raw[pos+1]~=bytes[3] then return reject("Mismatch: OSD") end
+        cursor=cursor+1
+      end
+      if fc.cache then fc.cache[5]=raw end
+      return checkReadback(job,cursor)
+    end
     if item.id==15 then
       for i=33,#item.raw do
         if raw[i]~=item.raw[i] then return reject("Receiver ID changed") end
@@ -2019,7 +2179,11 @@ local function checkReadback(job,index)
     end
     checkReadback(job,index+1)
   end
-  if item.id==7 then return checkState(verified,afterSlot(item)) end
+  if item.id==7 then
+    -- A two-profile selection was checked between SETs. Recheck both
+    -- indices together using the final STATUS_EX, not the first target.
+    return checkState(function() checkReadback(job,#job+1) end,afterSlot(job[#job]))
+  end
   request(item.p.read,verified)
 end
 local function apply(job,reviewed)
@@ -2035,7 +2199,8 @@ local function apply(job,reviewed)
           -- checks. This also makes a restore reversible, even from Previous.
           if i==1 then
             if not recent(getTime()) then return reject("Flight status expired") end
-            local ok,why=backup.protect(fc.uid,fc.version,fc.slot,before)
+            local records=archived(before)
+            local ok,why=backup.protect(fc.uid,fc.version,backupSlot(),records,records)
             before=nil
             if not ok then return sdFailure(why) end
             -- The SD card can stall. In MSP-only mode get new evidence
@@ -2051,11 +2216,11 @@ local function apply(job,reviewed)
           request(250,function()
             fc.delay=getTime()+(demo.active and 0 or 150)
             fc.next=function()
-              checkUID(function() checkState(function() checkReadback(job,1) end,afterSlot(job[1])) end)
+              checkUID(function() checkState(function() checkReadback(job,1) end,afterSlot(job[#job])) end)
             end
           end,{})
         end
-      end,item and fc.slot or afterSlot(job[1]))
+      end,i==1 and fc.slot or afterSlot(job[i-1]))
     end)
   end
   -- Re-read each edited page and check for concurrent edits before the first SET.
@@ -2066,6 +2231,15 @@ local function apply(job,reviewed)
         if item.id~=7 and not same(raw,item.raw) then return reject("Values changed. Reload page.") end
         if item.id==6 then
           local band=item.fields[1]
+          if item.band then
+            return request(137,function(row)
+              if not same(row,item.band) then return reject("VTX table changed. Reload.") end
+              request(138,function(level)
+                if not same(level,item.power) then return reject("VTX power table changed") end
+                preflight(i+1)
+              end,nil,item.fields[3].value)
+            end,nil,band.value)
+          end
           local expected=band.rows and band.rows[band.value]
           if expected then
             return request(137,function(row)
@@ -2082,7 +2256,7 @@ local function apply(job,reviewed)
             for _,v in ipairs(ids) do if v==46 then supported=true end end
             if not supported then return reject("GPS Rescue unavailable") end
             request(135,function(rescue)
-              if not pages[11].check(rescue) then
+              if not same(rescue,before[135]) or not pages[11].check(job.rescue or rescue) then
                 return reject("Check GPS Rescue config")
               end
               preflight(i+1)
@@ -2094,23 +2268,22 @@ local function apply(job,reviewed)
             -- MSP 145 reports PID, gyro, D-term. SET 141 recalculates
             -- only enabled groups, so a manual group may be switched off.
             if #v~=3 or v[1]>1 or v[2]>1 or v[3]>1 then return reject("Invalid tuning status") end
-            if (item.bytes[1]~=0 and v[1]~=1) or (item.bytes[36]~=0 and v[2]~=1)
-                or (item.bytes[18]~=0 and v[3]~=1) then return reject("Manual tuning detected") end
+            -- Restores explicitly reapply all three dependent records after
+            -- the sliders. A normal slider edit still protects manual gains.
+            if not job.reapply and ((item.bytes[1]~=0 and v[1]~=1) or (item.bytes[36]~=0 and v[2]~=1)
+                or (item.bytes[18]~=0 and v[3]~=1)) then return reject("Manual tuning detected") end
             preflight(i+1)
           end)
         end
         preflight(i+1)
       end
-      if before[item.p.read] then return validate(before[item.p.read]) end
       if item.id==7 then return checkState(validate) end
-      if item.id==16 and job[1].id~=13 then
-        -- A scale-only edit still depends on the voltage source in MSP 32.
-        return request(32,function(raw)
-          if not same(raw,ui.raw) or raw[6]~=1 then return reject("Battery source changed") end
-          request(item.p.read,validate)
-        end)
+      if item.id==16 and (not before[32] or before[32][6]~=1 or
+          not same(before[32],reviewed and reviewed[32] or ui.raw)) then
+        return reject("Battery source changed")
       end
-      return request(item.p.read,validate)
+      if not before[item.p.read] then return reject("No backup: "..item.p.name) end
+      return validate(before[item.p.read])
     end
     local pid,adv
     for _,j in ipairs(job) do
@@ -2124,7 +2297,7 @@ local function apply(job,reviewed)
   end
   waitFor("Preparing automatic backup")
   verifySession(function()
-    collect(group,function(records)
+    collect(function(records)
       -- The restore review covers every group, even an unchanged one.
       if reviewed then
         for cmd,bytes in pairs(reviewed) do
@@ -2188,49 +2361,133 @@ local function review()
   if id==6 and not demo.active then msg[#msg+1]="Video may cut out immediately." end
   if id==3 then
     if not demo.active then msg[#msg+1]="Sliders recalculate PID and filters." end
-    msg[#msg+1]="Slider positions are not backed up."
-  elseif id==5 or id==6 or id==7 or id>=11 then
-    msg[#msg+1]="Backup covers tuning values only."
+    msg[#msg+1]="Sliders and gains will be backed up."
   end
   summary(ui.fields,msg)
   dialog("Save "..pages[id].name.."?",msg,function() apply(job) end,demo.active and "Save in Demo" or "Save to FC",listing)
 end
+-- Build SET payloads with the same limits, locks and preservation rules as
+-- an interactive edit. Stored packets are never forwarded as SET packets.
+local function restoreItems(id,raw,old,job)
+  local p=pages[id]
+  if p.restore then return p.restore(raw,old) end
+  if id==15 then
+    if #old~=32 then return nil,"Invalid receiver backup" end
+    for i=33,#raw do old[i]=raw[i] end
+  end
+  if #old~=#raw and id~=16 then return nil,"Incompatible "..p.name end
+  local saved=p.decode(old)
+  local edit=remember(p.decode(raw))
+  if not saved or #saved~=#edit then return nil,"Incompatible "..p.name end
+  if id==16 and edit[1].value~=saved[1].value then
+    local a,b=edit[1].pos,saved[1].pos
+    if raw[a+1]~=old[b+1] or raw[a+2]~=old[b+2] then
+      return nil,"VBAT divider changed"
+    end
+  end
+  if id==2 and saved[1].value~=edit[1].value then
+    edit=p.switch(raw,edit,saved[1].value)
+    if not edit then return nil,"Incompatible rate type" end
+  end
+  for k,f in ipairs(edit) do
+    local goal=saved[k]
+    if goal.name~=f.name then return nil,"Different "..f.name end
+    if f.value~=goal.value and (not f.locked or not goal.locked) then
+      if f.locked or goal.locked then return nil,"Incompatible "..f.name end
+      f.value=goal.value
+    end
+  end
+  -- SET 141 recalculates gains even when they matched during review.
+  -- Reassert their reviewed values before the single EEPROM write.
+  local force=job.reapply and (id==1 or id==8 or id==4)
+  local entry,why=jobEntry(id,raw,edit,force)
+  if why then return nil,why end
+  if entry and id==3 then job.reapply=true end
+  if entry and id==11 then job.rescue=entry.bytes end
+  return {entry}
+end
 local function restore(index)
-  local records,err=backup.load(fc.uid,fc.version,fc.slot,index)
+  local slot=backupSlot()
+  local records,err=backup.load(fc.uid,fc.version,slot,index)
   if not records then return reject(err) end
-  collect(group,function(current)
-    local job,msg={},{benchHint(),"FC  "..string.sub(fc.uid,17).."    /    "..fc.slot}
-    for _,id in ipairs(group) do
+  collect(function(current)
+    local job,msg={},{benchHint(),"FC  "..string.sub(fc.uid,17).."    /    "..slot}
+    local skipped={}
+    for _,id in ipairs(restoreOrder) do
       local p=pages[id]
-      local raw=current[p.read]
-      local old=records[p.read]
-      if not old or #old~=#raw then return reject("Incomplete backup") end
-      local saved=p.decode(old)
-      local edit=remember(p.decode(raw))
-      if not saved or #saved~=#edit then return reject("Incompatible backup") end
-      if id==2 and saved[1].value~=edit[1].value then
-        edit=p.switch(raw,edit,saved[1].value)
-        if not edit then return reject("Incompatible rate type") end
-      end
-      for k,f in ipairs(edit) do
-        local goal=saved[k]
-        if goal.name~=f.name or (f.locked and f.value~=goal.value) then return reject("Different "..f.name) end
-        if not f.locked then f.value=goal.value end
-      end
-      local entry,why=jobEntry(id,raw,edit)
-      if why then return reject(why) end
-      if entry then
-        job[#job+1]=entry
-        msg[#msg+1]=p.name.."   /   "..changed(edit)..(changed(edit)==1 and " change" or " changes")
-        summary(edit,msg)
+      local raw,old=current[p.read],records[p.read]
+      if raw and old then
+        -- Identical indices can refer to different channels or power
+        -- levels if the FC table was edited outside this tool.
+        if id==6 and ((raw[2]==old[2] and not same(records[137],current[137]))
+            or (raw[4]==old[4] and not same(records[138],current[138]))) then
+          return reject("VTX table changed. Reload.")
+        end
+        local items,why=restoreItems(id,raw,old,job)
+        if not items then return reject(why) end
+        if #items>0 then
+          if id==6 then
+            local item=items[1]
+            item.band,item.power=records[137],records[138]
+            if not item.band or not item.power then return reject("Missing VTX table") end
+            msg[#msg+1]="Video may cut out immediately."
+          elseif id==3 then msg[#msg+1]="Reapply PID and filters after sliders."
+          elseif id==16 then msg[#msg+1]="Scale affects all battery profiles."
+          elseif id==14 then msg[#msg+1]="Verify link loss behavior before flight."
+          elseif id==15 then msg[#msg+1]="Verify all stick inputs before flight."
+          elseif id==11 or id==12 then msg[#msg+1]="Check Rescue and hold settings." end
+          local count=id==5 and #items or changed(items[1].fields)
+          if count>0 then
+            msg[#msg+1]=p.name.."   /   "..count..(count==1 and " change" or " changes")
+          end
+          for _,item in ipairs(items) do
+            job[#job+1]=item
+            summary(item.fields,msg)
+          end
+        end
+      elseif id==1 or id==2 or id==4 or id==8 then return reject("Incomplete backup")
+      elseif old or raw then
+        skipped[#skipped+1]="Skip "..p.name..(old and " (unavailable)" or " (not saved)")
       end
     end
     afterRead(function()
-      if #job==0 then return dialog("Already matched",{"No changes needed.","The FC matches "..slotNames[index].."."},nil,nil,showSlots) end
-      msg[#msg+1]="Current tuning will become Previous."
+      if #job==0 then
+        if #skipped>0 then
+          return alert("Some settings unavailable",{"No changes sent.",skipped[1],
+            "Check device and saved groups."},showSlots)
+        end
+        return dialog("Already matched",{"No changes needed.","The FC matches "..slotNames[index].."."},nil,nil,showSlots)
+      end
+      for _,s in ipairs(skipped) do msg[#msg+1]=s end
+      msg[#msg+1]="Current settings will become Previous."
       dialog("Restore "..slotNames[index].."?",msg,function() apply(job,current) end,"Restore",showSlots)
     end)
   end)
+end
+-- Profile selection changes the basis for every subsequent comparison.
+-- Show that change separately. Never write an inactive profile's settings
+-- to the active one or resume a restore automatically across a switch.
+local function switchPair(pair,index,status)
+  local key=backupSlot(pair)
+  if not backup.load(fc.uid,fc.version,key,index) then return reject("Invalid backup file") end
+  local pid,rate=string.match(pair,"^P(%d)R(%d)$")
+  local job={switch=true}
+  local lines={benchHint(),slotNames[index].."   /   "..backupSlot().." > "..key}
+  for i,target in ipairs({tonumber(pid),tonumber(rate)}) do
+    local fields=remember(pages[7].decode(status))
+    if fields[i].value~=target then
+      fields[i].value=target
+      local entry,why=jobEntry(7,status,fields)
+      if not entry then return reject(why) end
+      job[#job+1]=entry
+      summary(fields,lines)
+      status={table.unpack(status)}
+      status[i==1 and 11 or 15]=target-1
+    end
+  end
+  if #job==0 then return showSlots() end
+  lines[#lines+1]="Switch only. Reopen Restore to apply."
+  dialog("Switch profiles?",lines,function() apply(job) end,"Switch",showSlots)
 end
 function fc.chooseSlot(i)
   local s=ui.slots
@@ -2245,12 +2502,15 @@ function fc.chooseSlot(i)
       return dialog(slotNames[i].." is empty",{hint},nil,nil,showSlots)
     end
     waitFor("Checking aircraft")
+    if s.pair and s.pair~=fc.slot then
+      return verifySession(function(status) switchPair(s.pair,i,status) end)
+    end
     return verifySession(function() restore(i) end)
   end
   if i<3 or i>5 then return end
   local replace=state~="empty"
-  local lines={"Aircraft  "..string.sub(fc.uid,17).."    /    "..fc.slot,
-    "PIDs, rates, filters and advanced PID",
+  local lines={"Aircraft  "..string.sub(fc.uid,17).."    /    "..backupSlot(),
+    "All available settings on this profile",
     demo.active and (replace and "Replace this demo backup." or "Temporary backup for this demo.")
       or replace and "This replaces the selected SD backup." or "Save current FC settings to this slot.",
     "Original and Previous stay unchanged."}
@@ -2528,8 +2788,8 @@ function fc.tick(now)
   end
   if cmd then
     local cb=fc.next
-    -- Only speculative page reads may fail independently. The live page,
-    -- identity checks, STATUS_EX and every write still require a reply.
+    -- Discovery and optional peripheral reads can be unavailable. An
+    -- edited group must still exist at preflight before any write.
     local optional=cmd==fc.optional or cmd==MSP_NAME or cmd==137 or cmd==230 and err=="FC rejected"
     if cmd==230 and not data then fc.singleReads=true end
     fc.optional=nil
@@ -3809,7 +4069,7 @@ do
   end
   local function slots()
     local s=ui.slots
-    band(s.restore and "Restore" or "Back up",string.sub(fc.uid,17).." / "..fc.slot)
+    band(s.restore and "Restore" or "Back up",string.sub(fc.uid,17).." / "..backupSlot(s.pair))
     for i,name in ipairs(slotNames) do
       local active=s.index==i
       local auto=i<3
@@ -3835,7 +4095,8 @@ do
       local state=bad and "Check SD" or saved and "Saved" or "Empty"
       textIn(234,y,72,27,state,active and on or bad and second or saved and accent or sub,small,1)
     end
-    textIn(6,189,308,22,"PIDs  /  Advanced PID  /  Rates  /  Filters",sub,small,0)
+    textIn(6,189,308,22,s.restore and "< PAGE / Profiles / Active "..fc.slot.." >"
+      or "All available settings / Active profile",s.restore and accent or sub,small,0)
     hint("RTN  Back","ENT  Select","Wheel  Slot")
   end
   local function action(x,w,s,active)
@@ -4875,8 +5136,9 @@ local function flight()
 end
 local function slotScreen()
   local s=ui.slots
-  if demo.active then top(s.restore and "Restore" or "Back up","DEMO   /   "..fc.slot)
-  else top(s.restore and "Restore from SD" or "Back up to SD","FC "..string.sub(fc.uid,17).."   /   "..fc.slot) end
+  local pair=backupSlot(s.pair)
+  if demo.active then top(s.restore and "Restore" or "Back up","DEMO   /   "..pair)
+  else top(s.restore and "Restore from SD" or "Back up to SD",string.sub(fc.uid,17).." / "..pair) end
   for i,name in ipairs(slotNames) do
     local y=60+48*(i-1)
     local hot,selectable=s.index==i,s.restore or i>2
@@ -4909,7 +5171,8 @@ local function slotScreen()
     centered(390,y+14,status,tint,small)
     if selectable then centered(451,y+11,">",ink,bold) end
   end
-  centered(240,300,"PIDs   /   Advanced PID   /   Rates   /   Filters",sub,small)
+  centered(240,300,s.restore and "<    PAGE   /   Browse profiles   /   Active "..fc.slot.."    >"
+    or "All available settings   /   Active profile",s.restore and accent or sub,small)
 end
 local function dialogScreen()
   local d=ui.dialog
@@ -5508,6 +5771,8 @@ local function dispatch(event,touch)
     local s=ui.slots
     local first=s.restore and 1 or 3
     if back or pressed(10,9,77,39) then home()
+    elseif s.restore and (page~=0 or pressed(10,297,460,23)) then
+      fc.browse(page~=0 and page or (x<240 and -1 or 1))
     elseif scroll~=0 or page~=0 then
       s.index=first+(s.index-first+scroll+page)%(6-first)
       dirty=true

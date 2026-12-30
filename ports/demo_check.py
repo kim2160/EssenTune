@@ -25,7 +25,7 @@ def run(model, probe, scenario):
         # paths. An accidental real read would report bad slots instead of empty.
         for suffix in ("_O", "_P", "", "_2", "_3"):
             for copy in ("A", "B"):
-                path = card / f"4E4F56412035202044454D4F_2026.12.2_P1R1{suffix}.{copy}"
+                path = card / f"V2_4E4F56412035202044454D4F_2026.12.2_P1R1B1{suffix}.{copy}"
                 path.write_bytes(b"Physical backup sentinel " + path.name.encode("ascii"))
         before = card_state(card)
         execute(model, tool, scenario, work, installed_name=TOOL.name)

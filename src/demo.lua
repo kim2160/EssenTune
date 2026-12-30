@@ -82,6 +82,9 @@ do
     [225]=135,[226]=136,[33]=32,[76]=75,[45]=44}
   local function read(cmd,band)
     if cmd==137 then return bandRow(band) end
+    if cmd==138 and band and band>=1 and band<=4 then
+      return {band,band*10,0,3,80,48,48+band}
+    end
     if cmd==230 then
       local out={12,table.unpack(db[160])}
       out[14]=#db[150]
@@ -145,7 +148,7 @@ do
     return p.cmd,nil,"FC rejected"
   end
 
-  -- Compact, immutable copies of the four tuning records for each slot.
+  -- Compact, immutable copies of the available records for each slot.
   local function bank(uid,version,slot)
     if not demo.active then return end
     local key=uid.."_"..version.."_"..slot
@@ -162,10 +165,15 @@ do
     if b and b[i] then return "ready",b[i].rev end
     return "empty",-1
   end
-  function slots.protect(uid,version,slot,records)
+  function slots.protect(uid,version,slot,records,initial)
     local b=bank(uid,version,slot)
     if not b then return nil,"Demo ended" end
     if not b[1] then put(b,1,records) end
+    if initial then
+      for id,t in pairs(initial) do
+        if not b[1].data[id] then b[1].data[id]=string.char(table.unpack(t)) end
+      end
+    end
     put(b,2,records)
     return true
   end

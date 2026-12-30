@@ -16,6 +16,7 @@ from native import SIZES, execute
 
 VERSIONS = {46: "4.5.1", 47: "2025.12.5", 48: "2026.6.2", 49: "2026.12.2"}
 UID = "010203040506070881C9330A"
+RECORDS = {112, 94, 111, 92, 140, 84, 88, 137, 138, 135, 136, 32, 56, 75, 44}
 
 
 def snapshot(sd, key):
@@ -26,7 +27,7 @@ def snapshot(sd, key):
         if not path.is_file():
             continue
         data = path.read_bytes()
-        header = f"ACRO1:{key}:".encode("ascii")
+        header = f"ACRO2:{key}:".encode("ascii")
         assert data.startswith(header), path
         assert adler32(data[:-4]) == unpack_from("<I", data, len(data)-4)[0], path
         rev, count = unpack_from("<IB", data, len(header))
@@ -36,7 +37,9 @@ def snapshot(sd, key):
             cmd, size = unpack_from("<HH", data, offset)
             records[cmd] = data[offset+4:offset+4+size]
             offset += 4+size
-        assert offset == len(data)-4 and count == 4 and set(records) == {112, 111, 92, 94}, path
+        assert offset == len(data)-4 and count == len(RECORDS) and set(records) == RECORDS, path
+        assert len(records[44]) == 32, "Receiver UID must not be archived"
+        assert records[137][0] == records[88][1] and records[138][0] == records[88][3]
         candidates.append((rev, records))
     assert candidates, f"Missing snapshot {key}"
     return max(candidates, key=lambda pair: pair[0])
@@ -45,7 +48,7 @@ def snapshot(sd, key):
 def check_card(sd, apis):
     # Check every version again *after* the final peer has disconnected.
     for api in apis:
-        base = f"{UID}_{VERSIONS[api]}_P1R1"
+        base = f"V2_{UID}_{VERSIONS[api]}_P1R1" + ("B1" if api>=48 else "")
         for index, suffix in enumerate(("_O", "", "_2", "_3", "_P")):
             key = base + suffix
             revision, records = snapshot(sd, key)
@@ -129,7 +132,7 @@ def main():
             "versions_in_connection_order": {"1."+str(k): VERSIONS[k] for k in apis},
             "pages_per_version": 12,
             "restored_slots_per_version": ["Original", "Previous", "Custom 1", "Custom 2", "Custom 3"],
-            "snapshot_msp_ids": [112, 94, 111, 92],
+            "snapshot_msp_ids": sorted(RECORDS),
             "boards": results
         }
         path = TOOL.with_name("EssenTune-firmware-tests.json")

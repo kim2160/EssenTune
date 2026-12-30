@@ -190,7 +190,7 @@ local function exercise()
     restore(2,original,{2})
   end
 
-  -- The remaining settings are outside the tuning snapshots. Test their
+  -- Also exercise individual edits to the extended groups. Test their
   -- independent SET and GET payloads, including both directions of profile change.
   saveEdit(4,0,{[1]=1},minus)
   saveEdit(5,2,{[4]=2})

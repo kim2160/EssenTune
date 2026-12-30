@@ -46,6 +46,7 @@ python ports/demo_check.py
 python ports/demo_backend.py
 python ports/scale_check.py
 python ports/multiversion.py
+python ports/restore_all.py
 python ports/version_controls.py
 python ports/latency.py
 python ports/filters.py
@@ -65,6 +66,7 @@ python tests/widget.py
 - [VBAT Scale tests](../ports/scale_check.py) cover 80 combinations of board, API and FM availability. They compare 320 LCD frames, verify independent and combined writes (MSP 33 and 57), check that meter dividers are preserved, and cover unavailable meters, concurrent edits and readback errors.
 - [OSD and rate changes](../ports/positions.lua) check coordinates, profile and type bits, cancellation, rate defaults, save and Previous restore. [Firmware guards](../ports/versions.lua) reject API 1.45 and 1.50, mismatched firmware, truncated payloads, battery profile changes, unsafe modes and unsupported values. The tests inject bad lengths and flight flags into MSP 230, a delayed response, and an explicit rejection requiring two separate GETs.
 - [Firmware round trips](../ports/multiversion.lua) run the four APIs in one session with a shared UID and SD, with and without FM, on all ten simulator targets. The tests check SET payloads, one EEPROM_WRITE per confirmed job, fresh GETs, all five restore slots, independent file checksums and 1,040 pairs of LCD frames. [Run report](../dist/EssenTune-firmware-tests.json)
+- [Full restore tests](../ports/restore_all.lua) compare all 13 setting groups and 18 SD OSD elements before and after restoration. They check profile switching, receiver binding data, slider recalculation and rejection of incompatible VTX tables and voltage dividers. The new `V2_` files use the `ACRO2` header and separate aircraft, firmware, PID, rate and supported battery profiles. Older files stay on the card and are ignored.
 - [Version-specific controls](../ports/version_controls.lua) check wheel input on 560 combinations of firmware, board and theme, plus touch on 504 of them. These edit and cancel without writing.
 - [Latency tests](../ports/latency.py) replay 224 T22 screens and command traces on a 50 ms clock, using default responses and an additional 100 ms per reply. Times exclude physical RF, CPU, SD and flash delays. The optional `--baseline` reads a local previous build from `ports/out/before-optimization.lua`.
 - Preload tests check the initial page requests, a read-only preview, changes made by another client before editing, and the fresh **Orig** baseline. They also cover an unavailable optional page, a brief link loss, a battery change with the radio on, and a new UID without a detectable link gap.

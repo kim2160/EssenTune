@@ -318,7 +318,7 @@ do
   end
   local function slots()
     local s=ui.slots
-    band(s.restore and "Restore" or "Back up",string.sub(fc.uid,17).." / "..fc.slot)
+    band(s.restore and "Restore" or "Back up",string.sub(fc.uid,17).." / "..backupSlot(s.pair))
     for i,name in ipairs(slotNames) do
       local active=s.index==i
       local auto=i<3
@@ -344,7 +344,8 @@ do
       local state=bad and "Check SD" or saved and "Saved" or "Empty"
       textIn(234,y,72,27,state,active and on or bad and second or saved and accent or sub,small,1)
     end
-    textIn(6,189,308,22,"PIDs  /  Advanced PID  /  Rates  /  Filters",sub,small,0)
+    textIn(6,189,308,22,s.restore and "< PAGE / Profiles / Active "..fc.slot.." >"
+      or "All available settings / Active profile",s.restore and accent or sub,small,0)
     hint("RTN  Back","ENT  Select","Wheel  Slot")
   end
   local function action(x,w,s,active)

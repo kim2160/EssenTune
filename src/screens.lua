@@ -74,8 +74,9 @@ local function flight()
 end
 local function slotScreen()
   local s=ui.slots
-  if demo.active then top(s.restore and "Restore" or "Back up","DEMO   /   "..fc.slot)
-  else top(s.restore and "Restore from SD" or "Back up to SD","FC "..string.sub(fc.uid,17).."   /   "..fc.slot) end
+  local pair=backupSlot(s.pair)
+  if demo.active then top(s.restore and "Restore" or "Back up","DEMO   /   "..pair)
+  else top(s.restore and "Restore from SD" or "Back up to SD",string.sub(fc.uid,17).." / "..pair) end
   for i,name in ipairs(slotNames) do
     local y=60+48*(i-1)
     local hot,selectable=s.index==i,s.restore or i>2
@@ -108,7 +109,8 @@ local function slotScreen()
     centered(390,y+14,status,tint,small)
     if selectable then centered(451,y+11,">",ink,bold) end
   end
-  centered(240,300,"PIDs   /   Advanced PID   /   Rates   /   Filters",sub,small)
+  centered(240,300,s.restore and "<    PAGE   /   Browse profiles   /   Active "..fc.slot.."    >"
+    or "All available settings   /   Active profile",s.restore and accent or sub,small)
 end
 local function dialogScreen()
   local d=ui.dialog

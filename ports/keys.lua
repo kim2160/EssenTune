@@ -175,7 +175,12 @@ local function snapshot()
   return result
 end
 local function checkSnapshot(actual,expected)
-  for cmd,data in pairs(expected) do same(actual[cmd],data,"MSP "..cmd) end
+  for cmd,data in pairs(expected) do
+    if cmd==44 then same({table.unpack(actual[cmd],1,32)},data,"Receiver settings")
+    elseif cmd==137 then same(bands[db[88][2]],data,"Active VTX band")
+    elseif cmd==138 then assert(data[1]==db[88][4],"Active VTX power")
+    else same(actual[cmd],data,"MSP "..cmd) end
+  end
 end
 local function custom(n)
   local before=#writes

@@ -110,6 +110,10 @@ function crossfireTelemetryPush(kind,d)
         for _,v in ipairs(db[id]) do out[#out+1]=v end
       end
       reply(cmd,out)
+    elseif cmd==138 then
+      local level=payload[1]
+      assert(kind==0x7A and #payload==1 and level>=1 and level<=8)
+      reply(cmd,{level,level*10,0,3,80,48,48+level})
     elseif cmd==137 then
       assert(kind==0x7A and #payload==1 and bands[payload[1]],"Expected indexed VTX read")
       reply(cmd,bands[payload[1]])

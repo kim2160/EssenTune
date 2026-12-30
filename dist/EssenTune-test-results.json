@@ -32,7 +32,7 @@
       "editable_fields": 137,
       "osd_anchors": 18,
       "restore_slots": 5,
-      "tool_sha256": "696961338a46ff42b5fde2eb9342dfaf0701f9b6441ed9e6872f5cae5c044d4d"
+      "tool_sha256": "51cacfffe16bf724f1dc2ee2e5d746f0e77af8c753c30431fc28f42527cd360c"
     },
     "v15": {
       "size": [
@@ -63,7 +63,7 @@
       "editable_fields": 137,
       "osd_anchors": 18,
       "restore_slots": 5,
-      "tool_sha256": "696961338a46ff42b5fde2eb9342dfaf0701f9b6441ed9e6872f5cae5c044d4d"
+      "tool_sha256": "51cacfffe16bf724f1dc2ee2e5d746f0e77af8c753c30431fc28f42527cd360c"
     },
     "tx16s": {
       "size": [
@@ -94,7 +94,7 @@
       "editable_fields": 137,
       "osd_anchors": 18,
       "restore_slots": 5,
-      "tool_sha256": "696961338a46ff42b5fde2eb9342dfaf0701f9b6441ed9e6872f5cae5c044d4d"
+      "tool_sha256": "51cacfffe16bf724f1dc2ee2e5d746f0e77af8c753c30431fc28f42527cd360c"
     },
     "t15": {
       "size": [
@@ -125,7 +125,7 @@
       "editable_fields": 137,
       "osd_anchors": 18,
       "restore_slots": 5,
-      "tool_sha256": "696961338a46ff42b5fde2eb9342dfaf0701f9b6441ed9e6872f5cae5c044d4d"
+      "tool_sha256": "51cacfffe16bf724f1dc2ee2e5d746f0e77af8c753c30431fc28f42527cd360c"
     },
     "t15pro": {
       "size": [
@@ -156,7 +156,7 @@
       "editable_fields": 137,
       "osd_anchors": 18,
       "restore_slots": 5,
-      "tool_sha256": "696961338a46ff42b5fde2eb9342dfaf0701f9b6441ed9e6872f5cae5c044d4d"
+      "tool_sha256": "51cacfffe16bf724f1dc2ee2e5d746f0e77af8c753c30431fc28f42527cd360c"
     },
     "t15h7": {
       "size": [
@@ -187,7 +187,7 @@
       "editable_fields": 137,
       "osd_anchors": 18,
       "restore_slots": 5,
-      "tool_sha256": "696961338a46ff42b5fde2eb9342dfaf0701f9b6441ed9e6872f5cae5c044d4d"
+      "tool_sha256": "51cacfffe16bf724f1dc2ee2e5d746f0e77af8c753c30431fc28f42527cd360c"
     },
     "t22": {
       "size": [
@@ -218,7 +218,7 @@
       "editable_fields": 137,
       "osd_anchors": 18,
       "restore_slots": 5,
-      "tool_sha256": "696961338a46ff42b5fde2eb9342dfaf0701f9b6441ed9e6872f5cae5c044d4d"
+      "tool_sha256": "51cacfffe16bf724f1dc2ee2e5d746f0e77af8c753c30431fc28f42527cd360c"
     },
     "gx15": {
       "size": [
@@ -249,7 +249,7 @@
       "editable_fields": 137,
       "osd_anchors": 18,
       "restore_slots": 5,
-      "tool_sha256": "696961338a46ff42b5fde2eb9342dfaf0701f9b6441ed9e6872f5cae5c044d4d"
+      "tool_sha256": "51cacfffe16bf724f1dc2ee2e5d746f0e77af8c753c30431fc28f42527cd360c"
     },
     "tx15": {
       "size": [
@@ -280,7 +280,7 @@
       "editable_fields": 137,
       "osd_anchors": 18,
       "restore_slots": 5,
-      "tool_sha256": "696961338a46ff42b5fde2eb9342dfaf0701f9b6441ed9e6872f5cae5c044d4d"
+      "tool_sha256": "51cacfffe16bf724f1dc2ee2e5d746f0e77af8c753c30431fc28f42527cd360c"
     },
     "tx16smk3": {
       "size": [
@@ -311,7 +311,7 @@
       "editable_fields": 137,
       "osd_anchors": 18,
       "restore_slots": 5,
-      "tool_sha256": "696961338a46ff42b5fde2eb9342dfaf0701f9b6441ed9e6872f5cae5c044d4d"
+      "tool_sha256": "51cacfffe16bf724f1dc2ee2e5d746f0e77af8c753c30431fc28f42527cd360c"
     }
   }
 }
