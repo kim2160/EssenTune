@@ -116,4 +116,18 @@ assert(cmd==250 and not d and err=="MSP timeout" and #sent==count)
 assert(bus.send(1))
 bus.reset()
 assert(not bus.busy() and not bus.tick(216))
+assert(not bus.send(137,{1}) and not bus.send(137,nil,0) and not bus.send(137,nil,9))
+assert(not bus.send(89,nil,1))
+assert(bus.send(137,nil,5))
+assert(not bus.tick(217))
+local bandReq=sent[#sent]
+assert(bandReq[1]==0x7A and bandReq[2][4]==1 and bandReq[2][5]==137 and
+    bandReq[2][6]==5 and bandReq[2][7]==141)
+bus.reset()
+assert(not bus.send(230,{160,150}) and not bus.send(230,nil,1))
+assert(bus.send(230) and not bus.tick(218))
+local pair=sent[#sent]
+assert(pair[1]==0x7A and #pair[2]==8)
+same({table.unpack(pair[2],4)}, {2,230,160,150,210})
+bus.reset()
 print("PASS TX 0..192, RX 0..320, sequence wrap, fake/stale frames, blocked queue, invalid headers, FC reject, timeout, cancellation")

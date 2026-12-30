@@ -1,4 +1,5 @@
 local function icon(i,x,y,c,t)
+  if fc.cold and tele.state=="NO LINK" and i~=1 and i~=focus then t=blend(c,t,.45) end
   if icons[i]=="status" then gauge(x+20,y+21,16,t)
   else glyph(icons[i],x,y,c,t) end
 end
@@ -27,8 +28,8 @@ local function nameButton(x,y,w,h,base,fg,accent,font)
   local narrow=w<150
   local avail=w-(narrow and 8 or 44)
   local size=font or mid
-  if lcd.sizeText(ui.craftName,size)>avail then size=bold end
-  local s=fit(ui.craftName,avail,size)
+  if lcd.sizeText(ui.homeName,size)>avail then size=bold end
+  local s=fit(ui.homeName,avail,size)
   local _,th=lcd.sizeText(s,size)
   local cy=y+floor(h/2)
   if narrow then
@@ -58,9 +59,10 @@ local function topbar(bg,fg,sub,a,b,ok,link)
   logo(12,10,bg,a,b)
   nameButton(79,12,227,52,bg,fg,a)
   exitButton(312,7,bg,fg)
+  if fc.cold then ok=style==7 and 0x914414 or 0xFFBF68 end
   panel(364,12,104,25,11,blend(bg,ok,0.15))
   dot(377,24,3,ok)
-  label(387,16,"DISARMED",ok,small)
+  label(387,16,ui.badge,ok,small)
   power(323,42,bg,fg,a,link or b)
 end
 local function action(i,x,y,w,h,r,bg,fg)
@@ -72,14 +74,12 @@ local function action(i,x,y,w,h,r,bg,fg)
 end
 local function footer(bg,fg,sub,btn,accent,onAccent,r)
   box(12,259,456,1,blend(bg,fg,.13))
-  glyph("sd",10,273,bg,accent)
-  label(50,267,"SD backups",sub,small)
-  label(50,284,backupText,fg,bold)
+  desk.pager(false,ui.storage,fg,sub,accent)
   for i=9,10 do
     local active=focus==i
     local c=active and accent or (i==9 and blend(bg,accent,.15) or btn)
     local t=active and onAccent or (i==9 and accent or fg)
-    action(i,198+135*(i-9),267,134-(i==9 and 7 or 0),44,r,c,t)
+    action(i,12+149*(i-9),267,141,44,r,c,t)
   end
 end
 local function arrow(x,y,c)
@@ -103,7 +103,7 @@ render[1]=function()
     panel(x,y,108,81,10,hot and 0x8EFFE0 or 0x293549)
     panel(x+1,y+1,106,79,9,c)
     icon(i,x+34,y+10,c,hot and ink or tones[i])
-    centered(x+54,y+50,title[i],hot and ink or fg,bold)
+    centered(x+54,y+50,title[i],hot and ink or fc.cold and tele.state=="NO LINK" and i~=1 and sub or fg,bold)
   end
   footer(bg,fg,sub,0x1A2332,mint,ink,9)
 end
@@ -115,7 +115,7 @@ render[2]=function()
   logo(12,10,bg,red,red)
   nameButton(80,11,227,55,bg,fg,red)
   exitButton(422,6,bg,fg)
-  label(322,13,"DISARMED",fg,bold)
+  label(322,13,ui.badge,fg,bold)
   power(323,43,bg,fg,red,fg)
   box(12,78,456,2,fg)
   for i=1,8 do
@@ -129,10 +129,9 @@ render[2]=function()
     arrow(x+198,y+16,c)
   end
   box(12,255,456,2,fg)
-  label(13,268,"SD BACKUPS",sub,small)
-  label(13,286,backupText,fg,bold)
+  desk.pager(false,ui.storage,fg,sub,red)
   for i=9,10 do
-    local x=172+(i-9)*151
+    local x=12+(i-9)*151
     action(i,x,266,145,44,0,focus==i and red or (i==9 and fg or 0xDEDCD3),
         (focus==i or i==9) and bg or fg)
   end
@@ -155,7 +154,7 @@ render[3]=function()
   stripe(309,0,3,78,a)
   logo(12,10,a,ink,ink)
   nameButton(79,12,209,52,a,ink,ink)
-  label(344,14,"DISARMED",a,small)
+  label(344,14,ui.badge,a,small)
   exitButton(425,5,bg,a)
   power(329,40,bg,fg,a,a)
   for i=1,8 do
@@ -169,10 +168,9 @@ render[3]=function()
     label(x+10,y+46,title[i]=="PIDs" and title[i] or string.upper(title[i]),t,bold)
   end
   box(10,255,460,1,0x3B4039)
-  label(11,264,"SD BACKUPS",sub,small)
-  label(11,282,backupText,fg,bold)
+  desk.pager(false,ui.storage,fg,sub,a)
   for i=9,10 do
-    local x=182+(i-9)*148
+    local x=10+(i-9)*148
     local t=focus==i and ink or (i==9 and a or fg)
     local c=focus==i and a or base
     hit(i,x,265,140,45)
@@ -240,14 +238,14 @@ render[5]=function()
   nameButton(9,83,134,59,rail,white,sand,bold)
   panel(12,157,126,25,6,sand)
   dot(26,169,3,rail)
-  label(39,161,"DISARMED",rail,small)
+  label(39,161,ui.badge,rail,small)
   glyph("cell",12,198,rail,orange)
   label(39,195,voltsText,white,small)
   glyph("link",83,198,rail,sand)
   label(105,195,qualityText,white,small)
-  box(12,248,127,1,0x668579)
-  label(12,262,"SD BACKUPS",sand,small)
-  label(12,282,backupText,white,bold)
+  box(0,255,480,65,rail)
+  box(12,255,127,1,0x668579)
+  desk.pager(false,ui.storage,white,sand,sand)
   for i=1,8 do
     local x,y=163+(i-1)%2*157,11+floor((i-1)/2)*61
     local active=hit(i,x,y,149,54)
@@ -259,7 +257,7 @@ render[5]=function()
   end
   for i=9,10 do
     local c=focus==i and orange or (i==9 and 0xCBD7B8 or 0xDBDCCD)
-    action(i,163+(i-9)*157,261,149,48,9,c,rail)
+    action(i,11+(i-9)*152,264,141,46,9,c,rail)
   end
 end
 
@@ -274,7 +272,7 @@ render[6]=function()
   logo(12,10,bg,fg,fg)
   nameButton(79,12,227,52,bg,fg,a)
   exitButton(316,7,bg,fg)
-  right(465,16,"DISARMED",a,small)
+  right(465,16,ui.badge,a,small)
   power(323,42,bg,fg,a,a)
   local x0,y0=12,82
   for i=0,16 do box(x0+round(28.5*i),y0,1,172,0x2148B3) end
@@ -291,10 +289,9 @@ render[6]=function()
   for i=0,4 do box(x0+114*i,y0,1,172,faint) end
   for i=0,2 do box(x0,y0+86*i,456,1,faint) end
   for col=0,4 do for row=0,2 do guide(x0+114*col,y0+86*row,soft) end end
-  label(13,268,"SD BACKUPS",soft,small)
-  label(13,285,backupText,fg,bold)
+  desk.pager(false,ui.storage,fg,soft,a)
   for i=9,10 do
-    local x=184+145*(i-9)
+    local x=12+145*(i-9)
     box(x,265,139,45,soft)
     local c=focus==i and a or (i==9 and 0x2453C8 or bg)
     action(i,x+1,266,137,43,0,c,focus==i and bg or fg)
@@ -327,11 +324,10 @@ render[7]=function()
       label(x+56,y+13,title[i],fg,bold)
     end
   end
-  label(14,267,"SD backups",sub,small)
-  label(14,285,backupText,fg,bold)
+  desk.pager(false,ui.storage,fg,sub,0xB33119)
   for i=9,10 do
     local c=focus==i and 0xF8946D or (i==9 and fg or 0xE8E3D9)
-    action(i,180+147*(i-9),267,141,44,22,c,(i==9 and focus~=i) and bg or fg)
+    action(i,12+147*(i-9),267,141,44,22,c,(i==9 and focus~=i) and bg or fg)
   end
 end
 
@@ -365,7 +361,7 @@ render[8]=function()
   panel(306,11,161,54,6,screen)
   exitButton(313,9,screen,0xFFF2C8)
   dot(372,24,3,0xCCFA87)
-  label(382,16,"DISARMED",0xCCFA87,small)
+  label(382,16,ui.badge,0xCCFA87,small)
   power(316,38,screen,0xFFF2C8,0xFFAD5A,0xFFAD5A)
   box(0,78,480,182,0x4B4C4B)
   box(0,78,480,2,0x2E2F2E)
@@ -378,11 +374,9 @@ render[8]=function()
     panel(x+11,y+11,10,4,2,hot and 0x69230D or 0xAEAFAB)
   end
   box(0,260,480,1,0xFCFCF9)
-  glyph("sd",10,274,bg,fg)
-  label(51,269,"SD backups",sub,small)
-  label(51,286,backupText,fg,bold)
+  desk.pager(false,ui.storage,fg,sub,fg)
   for i=9,10 do
-    local x=177+148*(i-9)
+    local x=12+148*(i-9)
     hit(i,x,267,143,47)
     local c=keycap(x,267,143,47,focus==i)
     icon(i,x+20,276,c,fg)
@@ -426,7 +420,7 @@ render[9]=function()
   logo(12,10,0x542B53,0xFFDEA1,0xFFF5F1)
   nameButton(79,8,227,44,0x421C3C,fg,orange)
   exitButton(316,1,0x421C3C,fg)
-  right(466,11,"DISARMED",fg,small)
+  right(466,11,ui.badge,fg,small)
   power(324,34,0x68335A,fg,0xFFE3BA,0xFFE3BA)
   local hues={orange,0xFFCD85,0xFF9F93,0xFE91B9,0xE4B1E9,0xFD99BA,0xFFAF95,0xFFCDB1}
   for i=1,8 do
@@ -514,7 +508,7 @@ render[11]=function()
   exitButton(313,6,pink,ink)
   panel(365,10,104,28,14,ink)
   dot(378,24,3,0xFF72BC)
-  label(388,16,"DISARMED",milk,small)
+  label(388,16,ui.badge,milk,small)
   power(324,43,pink,ink,ink,ink)
   for i=1,8 do
     local x,y=11+(i-1)%2*234,79+floor((i-1)/2)*45
@@ -537,11 +531,10 @@ render[11]=function()
     end
   end
   panel(9,265,462,47,22,ink)
-  label(28,269,"SD backups",0xFFACD6,small)
-  label(28,285,backupText,milk,bold)
+  desk.pager(false,ui.storage,milk,0xFFACD6,0xFF78B4)
   for i=9,10 do
     local c=focus==i and milk or (i==9 and 0xFF78B4 or ink)
-    action(i,187+(i-9)*142,269,137,39,19,c,c==ink and milk or ink)
+    action(i,13+(i-9)*142,269,137,39,19,c,c==ink and milk or ink)
   end
 end
 
@@ -606,7 +599,7 @@ render[12]=function()
   stripe(299,0,3,75,gold)
   exitButton(332,4,bg,white)
   dot(387,21,3,0x4AF1CC)
-  label(396,13,"DISARMED",0x62F7D2,small)
+  label(396,13,ui.badge,0x62F7D2,small)
   power(326,39,bg,white,gold,0x8CD9FF)
   turbine(240,151,blue,red,gold)
   armor(169,225,142,25,6,0x49617A)
@@ -625,11 +618,9 @@ render[12]=function()
     box(x+136,y+10,10,1,active and 0xC4D1FA or 0x859AB4)
   end
   box(9,258,462,1,0x435270)
-  glyph("sd",10,275,bg,gold)
-  label(52,268,"SD backups",0xB3C8E2,small)
-  label(52,285,backupText,white,bold)
+  desk.pager(false,ui.storage,white,0xB3C8E2,gold)
   for i=9,10 do
-    local x=184+(i-9)*147
+    local x=10+(i-9)*147
     local c,t=focus==i and gold or (i==9 and red or 0x304563),focus==i and ink or white
     hit(i,x,268,141,43)
     armor(x,268,141,43,8,c)
@@ -701,17 +692,15 @@ render[13]=function()
   panel(308,5,164,63,3,white)
   exitButton(311,5,white,ink)
   panel(361,10,103,23,6,0x007540)
-  centered(412,13,"DISARMED",white,small)
+  centered(412,13,ui.badge,white,small)
   power(319,39,white,ink,green,blue)
   for i=1,8 do
     brick(i,10+117*((i-1)%4),82+floor((i-1)/4)*86,colors[i],colors[i]==yellow and ink or white,ink)
   end
-  panel(8,262,170,51,4,0x14202C)
-  glyph("sd",15,271,0x14202C,yellow)
-  label(54,266,"SD backups",0xC5D4E8,small)
-  label(54,284,backupText,white,bold)
+  panel(310,262,162,51,4,0x14202C)
+  desk.pager(false,ui.storage,white,0xC5D4E8,yellow)
   for i=9,10 do
-    local x=184+(i-9)*147
+    local x=8+(i-9)*147
     local c=focus==i and yellow or (i==9 and blue or white)
     panel(x,263,140,50,4,blend(c,ink,.36))
     action(i,x,262,140,46,4,c,c==blue and white or ink)
@@ -746,7 +735,7 @@ render[14]=function()
   box(331,34,61,2,green)
   syncBars(405,32,round((tele.lq or 0)*.09),9,green,0x453361)
   stripe(327,45,134,20,orange)
-  centered(399,47,"DISARMED",ink,small)
+  centered(399,47,ui.badge,ink,small)
   box(0,72,480,1,0x643C97)
   box(0,71,161,3,purple)
   box(319,71,161,3,purple)
@@ -771,10 +760,9 @@ render[14]=function()
   end
   box(0,258,480,1,0x643C97)
   box(0,257,71,3,orange)
-  label(12,267,"SD BACKUPS",orange,small)
-  label(12,286,backupText,fg,bold)
+  desk.pager(false,ui.storage,fg,0xC19BFF,green)
   for i=9,10 do
-    local x=155+147*(i-9)
+    local x=4+147*(i-9)
     local hot=hit(i,x+10,268,145,43)
     local accent=i==9 and green or purple
     local c=hot and accent or (i==9 and 0x202430 or 0x362052)

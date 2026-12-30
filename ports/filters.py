@@ -9,6 +9,11 @@ from native import SIZES, execute
 
 SCENARIO = """
 -- include peer
+local recentReads,send={},crossfireTelemetryPush
+function crossfireTelemetryPush(kind,data)
+  if kind==0x7A then recentReads[#recentReads+1]=data[5] end
+  return send(kind,data)
+end
 local enter,back=EVT_VIRTUAL_ENTER,EVT_VIRTUAL_EXIT
 local plus,minus=EVT_VIRTUAL_NEXT,EVT_VIRTUAL_PREV
 local function key(event,n)
@@ -21,7 +26,9 @@ local function open()
   key(enter) key(nil,35)
 end
 local function connect()
-  nativeFM("AIR*") tool.init() key(nil,40)
+  local before=requests
+  nativeFM("AIR*") tool.init() key(nil,preloadSteps)
+  assert(requests==before+preloadReads)
 end
 
 local original={table.unpack(db[92])}
@@ -42,8 +49,10 @@ local function confirm(pages,expected)
   key(enter)
   if pages==2 then key(minus,2) end -- Restore to Filters
   local before=requests
+  recentReads={}
   open()
-  assert(requests==before+3,"Filter read blocked after save or restore")
+  assert(requests==before+2 and recentReads[1]==230 and recentReads[2]==92,
+         "Expected UID + status, then a fresh filter read after save or restore")
   key(back)
   assert(tool.run(back)==1)
 end

@@ -6,21 +6,26 @@ do
   end
   local function clean(f,v)
     local s=valueText(f,v)
-    if f.unit and #f.unit>0 then s=string.sub(s,1,-#f.unit-2) end
+    if f.unit and #f.unit>0 and s~="Auto" then s=string.sub(s,1,-#f.unit-2) end
     return s
   end
-  local function modified(f) return f.start~=f.value end
   local function hot(i) return not ui.review and ui.index==i end
   local function orig(i,x,y,w,h,ink,font)
     local f=ui.fields[i]
+    local s="Orig "..clean(f.startField or f,f.start)
+    if f.codes and lcd.sizeText(s,font or small)>w then s="Orig "..f.codes[f.start] end
     centered(x+floor(w/2),y+floor((h-(font==tiny and 12 or 16))/2),
-       "Orig "..clean(f,f.start),ink,font or small)
+       fit(s,w,font or small),ink,font or small)
     target(x,y,w,h,i,"reset")
   end
   local function head(g)
     lcd.clear(rgb(bg))
     key(10,7,72,39,"< Back")
-    label(94,11,pages[ui.pageId].name,fg,mid)
+    local name=pages[ui.pageId].name
+    local compact=(demo.active or fc.direct) and lcd.sizeText(name,mid)>96
+    label(94,compact and 15 or 11,name,fg,compact and bold or mid)
+    if demo.active then right(238,18,"DEMO",accent,small)
+    elseif fc.direct then right(232,18,"MSP",second,small) end
     if #ui.groups>1 then
       key(246,7,44,39,"<")
       key(426,7,44,39,">")
@@ -31,6 +36,7 @@ do
       end
     else
       local txt=ui.pageId==6 and valueText(ui.fields[6]).."   /   "..valueText(ui.fields[5])
+        or ui.pageId>=11 and g.name
         or "CHANGE ONE AT A TIME"
       right(465,18,txt,second,small)
     end
@@ -48,13 +54,21 @@ do
     target(60,257,196,59,ui.index,"edit")
     if modified(f) then
       panel(314,261,76,50,8,card)
-      centered(352,265,"Orig",sub,small)
-      local s=clean(f,f.start)
+      centered(352,265,"Return Orig",sub,lcd.sizeText("Return Orig",small)>72 and tiny or small)
+      local s=f.xy~=f.startXY and xyText(f.startXY) or clean(f.startField or f,f.start)
+      if f.codes and lcd.sizeText(s,bold)>70 then s=f.codes[f.start] end
       centered(352,283,fit(s,70,bold),second,bold)
       target(314,261,76,50,ui.index,"reset")
     end
     local x=modified(f) and 397 or 314
-    key(x,261,470-x,50,n>0 and (n>9 and "Review" or "Review "..n) or "No changes",ui.review,n==0)
+    if x==397 then
+      panel(x,261,73,50,radius,ui.review and accent or card)
+      local ink=ui.review and on or fg
+      centered(433,264,"Change",ink,bold)
+      centered(433,283,"Review "..n,ink,small)
+    else
+      key(x,261,470-x,50,n>0 and "Change Review "..n or "No changes",ui.review,n==0)
+    end
     if n>0 then
       target(x,261,470-x,50,0,"review")
       if not ui.review then panel(x+11,305,470-x-22,3,1,accent) end
@@ -87,7 +101,7 @@ do
     local n=pid and 5 or 3
     local x0,w=pid and 83 or 61,pid and 78 or 79
     local t=ui.fields[1].value
-    local names=pid and {"P","I","D max","D min","FF"}
+    local names=pid and (pages.api>=47 and {"P","I","D","D max","FF"} or {"P","I","D max","D min","FF"})
       or t==3 and {"Center","Max","Expo"} or t==1 and {"Rate","Acro+","Expo"}
       or t==4 and {"RC rate","Max","Expo"} or t==2 and {"RC rate","Rate","Curve"} or {"RC rate","Super","Expo"}
     for j=1,n do centered(x0+(j-1)*w+36,60,names[j],sub,bold) end
@@ -142,7 +156,7 @@ do
     box(x,y-2,w,4,blend(base,c,.25))
     if pos>x then box(x,y-2,pos-x,4,c) end
     for i=1,3 do box(x+floor(w*i/4),y-4,1,8,blend(base,c,.52)) end
-    if v~=f.start then box(xpos(f.start)-1,y-7,3,14,c) end
+    if not f.startField and v~=f.start then box(xpos(f.start)-1,y-7,3,14,c) end
     dot(pos,y,7,c)
     dot(pos,y,3,base)
   end
@@ -156,7 +170,7 @@ do
       local c,b=hot(i) and on or fg,hot(i) and accent or card
       panel(10,y,width,h-4,8,b)
       target(10,y,width,h-4,i)
-      local name=short and ({"Midpoint","Expo","Mode","Limit %"})[index] or f.name
+      local name=short and ({"Midpoint","Expo","Mode","Limit %","Hover"})[index] or f.name
       label(21,y+floor((h-(modified(f) and 39 or 24))/2),fit(name,x0-34,bold),c,bold)
       -- A value change must never move the track beneath a finger.
       if modified(f) then
@@ -171,7 +185,7 @@ do
           local x=x0+(j-f.min)*ww
           local active=j==f.value
           if active then panel(x,y+3,ww-3,h-10,6,c) end
-          centered(x+floor((ww-3)/2),y+floor((h-20)/2),f.choices[j],active and b or c,small)
+          centered(x+floor((ww-3)/2),y+floor((h-20)/2),fit(f.choices[j],ww-5,small),active and b or c,small)
           target(x,y,ww,h-4,i,"set",j)
         end
       else
@@ -186,20 +200,10 @@ do
   end
   local function throttle(g)
     sliders(g,true)
-    local f=ui.fields
-    local function sample(x)
-      local m,e=f[11].value,f[12].value
-      local d=round(100*x)-m
-      local y=d>0 and 100-m or d<0 and m or 1
-      local n=d*(100-e+floor(e*d*d/(y*y)))/10
-      local v=10*m+(n<0 and math.ceil(n) or floor(n))
-      if f[13].value==1 then v=v*f[14].value/100
-      elseif f[13].value==2 then v=math.min(v,f[14].value*10) end
-      return v
-    end
+    local function sample(x) return throttleCurve(ui.fields,ui.raw,x) end
     centered(387,65,"Throttle",second,bold)
     graph(305,94,165,119)
-    plot(305,94,165,119,sample,10,1000,accent,true)
+    plot(305,94,165,119,sample,pages.api>=47 and 11 or 10,1,accent,true)
     centered(387,222,"Nominal output",sub,small)
   end
   local function tiles(g)
@@ -216,7 +220,7 @@ do
   local function osd(g)
     local raw=ui.raw
     local f=ui.fields[ui.index]
-    local count=raw[#raw-6]
+    local count,profile=pages.osdProfiles(raw)
     local function active(v,k) return floor(v/2^(k-1))%2==1 end
     for k,i in ipairs(g.ids) do
       local y=58+(k-1)*38
@@ -228,22 +232,21 @@ do
       right(228,y+(modified(field) and 1 or 10),clean(field),c,small)
       if modified(field) then
         box(11,y+6,3,23,hot(i) and on or accent)
-        right(228,y+18,"Orig "..clean(field,field.start),c,small)
+        local old=field.xy~=field.startXY and xyText(field.startXY) or clean(field,field.start)
+        right(228,y+18,"Orig "..old,c,small)
         target(133,y+17,100,18,i,"reset")
       end
     end
     local h=raw[2]==2 and 13 or 16
     local function coord(field)
-      local n=raw[field.pos]+256*raw[field.pos+1]
-      return n%32+32*(floor(n/1024)%2),floor(n/32)%32
+      return pages[5].coord(field.xy)
     end
     local X,Y=coord(f)
-    local profile=raw[#raw-5]
-    if profile<1 or profile>count then profile=1 end
     local system=raw[2]==2 and "NTSC" or raw[2]==1 and "PAL" or "AUTO"
-    label(252,58,system.."   /   P"..profile,sub,small)
+    label(250,58,system.." P"..profile.."  /  Move",accent,small)
     right(466,58,"X "..X.."     Y "..Y,second,small)
     panel(246,79,224,112,9,card)
+    target(246,55,224,136,ui.index,"position")
     for j=1,4 do box(249+44*j,83,1,104,blend(card,fg,.08)) end
     for j=1,3 do box(251,80+27*j,214,1,blend(card,fg,.08)) end
     box(349,134,18,1,sub) box(358,126,1,17,sub)
@@ -287,7 +290,18 @@ do
         local c=selected and on or fg
         panel(x,y,w-5,h,math.min(radius,8),selected and accent or card)
         local cx=x+floor((w-5)/2)
-        centered(cx,y+floor((h-(profile and 36 or 20))/2),clean(f,v),c,profile and DBLSIZE or bold)
+        if f.codes then
+          local name=clean(f,v)
+          local font=lcd.sizeText(name,small)<=w-9 and small or tiny
+          if lcd.sizeText(name,font)<=w-9 and name~=f.codes[v] and f.rows[v] then
+            centered(cx,y+2,f.codes[v],c,bold)
+            centered(cx,y+(font==tiny and 23 or 21),name,c,font)
+          else
+            centered(cx,y+10,f.codes[v],c,bold)
+          end
+        else
+          centered(cx,y+floor((h-(profile and 36 or 20))/2),clean(f,v),c,profile and DBLSIZE or bold)
+        end
         if profile and selected and not modified(f) then centered(cx,y+51,"Active",on,small) end
         if not f.locked then target(x,y,w-5,h,i,"set",v) end
       end
@@ -302,6 +316,16 @@ do
     head(g)
     if g.kind=="pid" then matrix(g)
     elseif g.kind=="rates" then matrix(g) curve()
+    elseif g.kind=="rtype" then
+      local f=ui.fields[1]
+      label(12,57,"Select a response model",sub,small)
+      right(468,57,"Orig   "..valueText(f,f.start),second,small)
+      for v=0,4 do
+        local x,y=10+(v%3)*156,82+floor(v/3)*60
+        key(x,y,148,52,f.choices[v],f.value==v)
+        target(x,y,148,52,1,"set",v)
+      end
+      centered(240,216,"Changing type resets roll, pitch and yaw.",sub,bold)
     elseif g.kind=="throttle" then throttle(g)
     elseif g.kind=="tiles" then tiles(g)
     elseif g.kind=="osd" then osd(g)
@@ -311,7 +335,7 @@ do
   end
   function desk.detail()
     local f=ui.fields[ui.index]
-    top(pages[ui.pageId].name,"DRAFT   /   "..fc.slot)
+    top(pages[ui.pageId].name,(demo.active and "DEMO" or "DRAFT").."   /   "..fc.slot)
     centered(240,66,f.name,fg,mid)
     panel(88,105,304,71,radius,card)
     local text=valueText(f,ui.edit)
@@ -323,6 +347,8 @@ do
       rail(f,ui.edit,105,208,270,accent,bg)
       label(96,226,clean(f,f.min),sub,small)
       right(385,226,clean(f,f.max),sub,small)
+    elseif ui.pageId==5 then
+      key(92,190,296,48,"Move   /   PAGE    "..xyText(f.xy))
     else
       centered(240,203,"Use + or - to select",sub,bold)
     end
@@ -331,7 +357,13 @@ do
       key(10,191,69,48,"-"..amt) key(401,191,69,48,"+"..amt)
     end
     key(10,267,118,45,"Cancel")
-    key(136,267,208,45,"Orig  "..valueText(f,f.start))
+    local origText="Return Orig  "..valueText(f.startField or f,f.start)
+    if lcd.sizeText(origText,bold)<=200 then key(136,267,208,45,origText)
+    else
+      panel(136,267,208,45,radius,card)
+      centered(240,270,"Return Orig",sub,small)
+      centered(240,287,fit(valueText(f.startField or f,f.start),198,bold),fg,bold)
+    end
     key(352,267,118,45,"Done",true)
   end
   function desk.value(f,x,x0,w)

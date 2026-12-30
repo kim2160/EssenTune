@@ -44,6 +44,10 @@ do
     elseif style==10 then
       for i=0,13 do box(151+i*4,1,1,i%4==0 and 10 or 5,accent) end
     else box(0,33,320,2,accent) end
+    if demo.active then
+      panel(151,5,52,25,4,0x131D29)
+      centered(177,10,"DEMO",0xFFFFFF,small)
+    end
     if which then icon(which,7,5,c,t) end
     textIn(which and 38 or 10,0,which and 110 or 138,35,titleText,t,mid)
     textIn(211,0,100,35,caption,style==12 and bg or t,bold,1)
@@ -57,7 +61,7 @@ do
   local function hot(i) return not ui.review and ui.index==i end
   local function clean(f,v)
     local s=valueText(f,v)
-    if f.unit then s=string.sub(s,1,-#f.unit-2) end
+    if f.unit and s~="Auto" then s=string.sub(s,1,-#f.unit-2) end
     return s
   end
   local function tile(i,x,y,w,h)
@@ -65,14 +69,14 @@ do
     local b,c=active and accent or card,active and on or fg
     panel(x,y,w,h,math.min(6,radius),b)
     local f=ui.fields[i]
-    if f.value~=f.start then box(x,y+4,3,h-8,active and on or accent) end
+    if modified(f) then box(x,y+4,3,h-8,active and on or accent) end
     return b,c
   end
   local function matrix(g)
     local pid=g.kind=="pid"
     local n=pid and 5 or 3
     local t=ui.fields[1].value
-    local terms=pid and {"P","I","D max","D min","FF"}
+    local terms=pid and (pages.api>=47 and {"P","I","D","D max","FF"} or {"P","I","D max","D min","FF"})
       or t==3 and {"Center","Max","Expo"} or t==1 and {"Rate","Acro+","Expo"}
       or t==4 and {"RC rate","Max","Expo"} or t==2 and {"RC rate","Rate","Curve"} or {"RC rate","Super","Expo"}
     local left,width=pid and 55 or 44,pid and 52 or 54
@@ -92,7 +96,7 @@ do
         if style==12 or style==14 or style==3 then shell(x,y,w,30,4,b)
         else panel(x,y,w,30,math.min(9,radius),b) end
         textIn(x+1,y,w-2,30,clean(f),c,mid,0)
-        if f.value~=f.start then box(x+12,y+26,w-24,2,hot(i) and on or accent) end
+        if modified(f) then box(x+12,y+26,w-24,2,hot(i) and on or accent) end
       end
     end
   end
@@ -133,19 +137,9 @@ do
     end
   end
   local function throttle()
-    local f=ui.fields
-    local function sample(x)
-      local m,e=f[11].value,f[12].value
-      local d=round(100*x)-m
-      local y=d>0 and 100-m or d<0 and m or 1
-      local n=d*(100-e+floor(e*d*d/(y*y)))/10
-      local v=10*m+(n<0 and math.ceil(n) or floor(n))
-      if f[13].value==1 then v=v*f[14].value/100
-      elseif f[13].value==2 then v=math.min(v,f[14].value*10) end
-      return v
-    end
+    local function sample(x) return throttleCurve(ui.fields,ui.raw,x) end
     graph("Throttle","Nominal output")
-    plot(sample,10,1000,accent,true)
+    plot(sample,pages.api>=47 and 11 or 10,1,accent,true)
   end
   local function rail(f,v,x,y,w,c,b,r)
     local function pos(n)
@@ -154,7 +148,7 @@ do
     local endX=pos(v)
     box(x,y-1,w,3,blend(b,c,.25))
     if endX>x then box(x,y-1,endX-x,3,c) end
-    if f.start~=v then box(pos(f.start)-1,y-r,2,r*2+1,c) end
+    if not f.startField and f.start~=v then box(pos(f.start)-1,y-r,2,r*2+1,c) end
     dot(endX,y,r,c)
     dot(endX,y,r-2,b)
   end
@@ -176,7 +170,7 @@ do
         textIn(x+8,y+16,w-16,h-16,valueText(f),tone,bold)
       else
         local titleWidth=short and 79 or osd and 103 or 144
-        local titleText=short and ({"Midpoint","Expo","Mode","Limit"})[k] or f.name
+        local titleText=short and ({"Midpoint","Expo","Mode","Limit","Hover"})[k] or f.name
         textIn(x+8,y,titleWidth,h,titleText,c,osd and small or bold)
         if not f.choices then
           local left=short and 87 or 158
@@ -189,14 +183,12 @@ do
   end
   local function osdMap()
     local raw,f=ui.raw,ui.fields[ui.index]
-    local count,profile=raw[#raw-6],raw[#raw-5]
-    if profile<1 or profile>count then profile=1 end
+    local count,profile=pages.osdProfiles(raw)
     local rows=raw[2]==2 and 13 or 16
     local system=raw[2]==2 and "NTSC" or raw[2]==1 and "PAL" or "AUTO"
     local function active(v,k) return floor(v/2^(k-1))%2==1 end
     local function coord(item)
-      local n=raw[item.pos]+256*raw[item.pos+1]
-      return n%32+32*(floor(n/1024)%2),floor(n/32)%32
+      return pages[5].coord(item.xy)
     end
     local X,Y=coord(f)
     textIn(187,39,127,18,system.." P"..profile.."   X"..X.." Y"..Y,sub,small,0)
@@ -239,7 +231,7 @@ do
         local selected=f.value==v
         local c=selected and on or fg
         panel(x,y,width-3,h,math.min(radius,6),selected and accent or card)
-        textIn(x,y,width-3,profile and 34 or h,clean(f,v),c,profile and mid or bold,0)
+        textIn(x,y,width-3,profile and 34 or h,f.codes and f.codes[v] or clean(f,v),c,profile and mid or bold,0)
         if profile and v==f.start then textIn(x,y+31,width-3,17,"Active",c,small,0) end
       end
     end
@@ -248,28 +240,29 @@ do
     local n=changed(ui.fields)
     if ui.review then
       panel(6,165,308,41,math.min(radius,8),accent)
-      textIn(12,165,296,41,"Review "..n..(n==1 and " change" or " changes"),on,mid,0)
-      return hint("RTN  Back","ENT  Review","Wheel  Move")
+      textIn(12,165,296,41,"Change Review   /   "..n,on,mid,0)
+      return hint("RTN  Back","ENT  Open","Wheel  Move")
     end
     local f=ui.fields[ui.index]
     panel(6,165,308,41,math.min(radius,8),card)
     local compare=n>0 and 142 or 176
     textIn(14,166,compare-18,19,f.name,fg,bold)
-    textIn(14,185,compare-18,19,"Orig "..valueText(f,f.start),sub,small)
+    local old=f.xy~=f.startXY and xyText(f.startXY) or valueText(f.startField or f,f.start)
+    textIn(14,185,compare-18,19,"Return Orig "..old,sub,small)
     box(compare,172,1,27,edge)
     textIn(compare+4,165,(n>0 and 242 or 310)-compare-4,41,valueText(f),accent,mid,0)
     if n>0 then
       panel(246,171,62,29,math.min(radius,5),accent)
       textIn(246,171,62,29,n..(n==1 and " edit" or " edits"),on,bold,0)
     end
-    local tip=n>0 and (ui.group==1 and "PAGE-  Review" or ui.group==#ui.groups and "PAGE+  Review" or "Wheel  Review") or #ui.groups>1 and "PAGE  Group" or "Wheel  Move"
+    local tip=n>0 and "Change Review" or #ui.groups>1 and "PAGE  Group" or "Wheel  Move"
     hint("RTN  Back",f.locked and "Read only" or "ENT  Edit",tip)
   end
   function desk.draw()
     if not ui.groups then desk.setup() end
     local g=ui.groups[ui.group]
     local id=ui.pageId
-    local caption=#ui.groups>1 and g.name.."  "..ui.group.."/"..#ui.groups or "One per save"
+    local caption=#ui.groups>1 and g.name.."  "..ui.group.."/"..#ui.groups or id>=11 and g.name or "One per save"
     local titleText=pages[id].name
     if id==6 then
       titleText=titleText.." / "..valueText(ui.fields[6])
@@ -278,6 +271,15 @@ do
     band(titleText,caption,pageIcon[id])
     if g.kind=="pid" then matrix(g)
     elseif g.kind=="rates" then matrix(g) rates()
+    elseif g.kind=="rtype" then
+      local f=ui.fields[1]
+      for v=0,4 do
+        local x,y=6+104*(v%3),42+42*floor(v/3)
+        local active=f.value==v
+        panel(x,y,100,37,math.min(radius,6),active and accent or card)
+        textIn(x+2,y,96,37,f.choices[v],active and on or fg,bold,0)
+      end
+      textIn(6,127,308,27,"Changing type resets all three axes",sub,small,0)
     elseif g.kind=="vtx" or g.kind=="profiles" then segments(g)
     else
       rows(g)
@@ -305,8 +307,8 @@ do
       label(15,156,clean(f,f.min),sub,small)
       right(305,156,clean(f,f.max),sub,small)
     end
-    textIn(14,174,143,30,"Orig "..valueText(f,f.start),second,bold)
-    textIn(161,174,145,30,"Hold ENT  Reset",sub,small,1)
+    textIn(14,174,143,30,"Return Orig "..valueText(f.startField or f,f.start),second,bold)
+    textIn(161,174,145,30,ui.pageId==5 and "PAGE  Move XY" or "Hold ENT  Reset",sub,small,1)
     local many=not f.choices and f.max-f.min>10*f.step
     if many then
       local step=string.format("%g",10*f.step/f.scale)
@@ -395,14 +397,16 @@ do
   end
   local function flight()
     local status=ui.view=="status"
-    local state=fc.blocked and "CHECK ARM" or tele.state
+    local state=demo.active and "DEMO" or fc.guard or tele.state
     local waiting=state=="DISARMED" and not status
     local fail=state=="FAILSAFE"
     local armed=state=="ARMED"
     lcd.clear(rgb(bg))
     brand(7,5,bg,accent,second)
-    textIn(54,1,146,25,ui.craftName,fg,mid)
-    textIn(54,25,146,19,"CRSF  /  "..tele.mode.."  /  READ ONLY",sub,small)
+    textIn(54,1,146,25,fc.cold and not fc.ready and "Connection" or ui.craftName,fg,mid)
+    textIn(54,25,146,19,status and fc.ready and ("BF "..fc.version.."   API 1."..pages.api)
+      or "CRSF  /  "..(state=="NO FM" and (tele.hasFM and "FM: no data" or "FM: not found")
+      or (tele.fm or "--").."  /  READ ONLY"),sub,small)
     panel(205,6,109,34,math.min(8,radius),fail and 0xBD243B or accent)
     textIn(208,6,103,34,waiting and "SYNC" or state,fail and 0xFFFFFF or on,bold,0)
     local function hero(x,name,v,unit,c)
@@ -429,31 +433,44 @@ do
     stat(5,"RX SNR",num(tele.snr),"dB")
     stat(6,tele.alt and "Baro alt" or "GPS alt",num(tele.alt or tele.gpsalt,"%.1f"),"m")
     panel(6,190,308,23,math.min(radius,6),card)
-    if armed or status then
+    if not fc.uncertain and (armed or status and state=="DISARMED") then
       textIn(13,190,132,23,"GPS  "..num(tele.sats).." sats",second,small)
       textIn(148,190,159,23,"Speed  "..num(tele.speed).." km/h",fg,small,1)
     else
-      local message=fail and "Failsafe detected" or state=="NO LINK" and "Waiting for CRSF telemetry" or
-        state=="NO FM" and "Check FM in Discover new sensors" or waiting and "Checking flight mode" or
+      local message=fc.linkHint() or fail and "Failsafe detected" or waiting and "Checking flight mode" or
         "Flight status unknown. Settings locked."
       textIn(11,190,298,23,message,fg,bold,0)
     end
-    textIn(7,214,306,25,status and "RTN  Back" or "RTN  Exit",accent,small,0)
+    textIn(7,214,306,25,status and VERSION.."   /   RTN  Back" or "RTN  Exit",accent,small,0)
   end
   local function busy()
+    if ui.preview then
+      desk.draw()
+      box(0,164,320,76,bg)
+      panel(6,167,308,37,radius,card)
+      textIn(10,167,300,37,demo.active and "DEMO   /   Nova 5" or "Preview  /  Checking live values...",second,bold,0)
+      return hint("","RTN  Cancel","")
+    end
     lcd.clear(rgb(bg))
-    textIn(8,72,304,37,ui.note,fg,mid,0)
+    textIn(8,72,304,37,demo.active and "DEMO   /   Nova 5" or ui.note,fg,mid,0)
     panel(38,117,244,6,3,edge)
-    panel(38+floor(getTime()/2)%189,117,56,6,3,accent)
-    textIn(8,134,304,31,fc.writing and "Keep power on. Do not arm." or "MSP  /  CRSF",sub,bold,0)
+    if ui.progress then
+      panel(38,117,floor(244*ui.progress/8),6,3,accent)
+      textIn(8,134,304,31,"Initial sync  /  "..ui.progress.." of 8",sub,bold,0)
+    else
+      panel(38+floor(getTime()/2)%189,117,56,6,3,accent)
+      textIn(8,134,304,31,demo.active and "Virtual aircraft" or fc.writing and "Keep power on. Do not arm." or "MSP  /  CRSF",sub,bold,0)
+    end
     if not fc.writing then hint("","RTN  Cancel","") end
   end
   draw=function()
     pick()
-    if ui.view=="home" then homeScreen()
+    if ui.view=="home" and ui.more then desk.more()
+    elseif ui.view=="home" then homeScreen()
     elseif ui.view=="flight" or ui.view=="status" then flight()
     elseif ui.view=="list" then desk.draw()
     elseif ui.view=="edit" then desk.detail()
+    elseif ui.view=="position" then desk.position()
     elseif ui.view=="slots" then slots()
     elseif ui.view=="busy" then busy()
     elseif ui.view=="dialog" then dialogView()

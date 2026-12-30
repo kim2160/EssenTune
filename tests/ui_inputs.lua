@@ -108,7 +108,15 @@ do
         assert(ui.group==gi and ui.index==i and not ui.review,"Wheel skipped "..f.name)
         assert(not covered[i])
         covered[i]=true
-        if not f.locked and f.min<f.max then
+        if id==2 and i==1 then
+          seen=seen+1
+          step(enter) step(nextKey) step(enter) view("dialog")
+          step(back) view("list") assert(f.value==f.start)
+          tap(70,100) view("dialog") tap(390,286) view("list")
+          assert(ui.fields[1].value==0)
+          tap(350,284) view("dialog") tap(390,286) view("list")
+          assert(ui.fields[1].value==f.start)
+        elseif not f.locked and f.min<f.max then
           seen=seen+1
           local dir=f.start+f.step<=f.max and 1 or -1
           local goal=f.start+dir*f.step

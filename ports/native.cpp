@@ -85,6 +85,7 @@ int nativeFM(lua_State *L) {
   sensor(GPS_ID, 2, 420, UNIT_KMH, 1);
   sensor(GPS_ID, 5, 12, UNIT_RAW);
   sensor(BARO_ALT_ID, 0, 1850, UNIT_METERS, 2);
+  if (lua_toboolean(L, 2)) return 0; // live receiver, no model FM sensor
   crossfireSetDefault(index, FLIGHT_MODE_ID, 0);
   setTelemetryText(PROTOCOL_TELEMETRY_CROSSFIRE, FLIGHT_MODE_ID, 0, 0, mode);
   return 0;

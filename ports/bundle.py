@@ -42,7 +42,7 @@ def universal():
     return "\n\n".join([
         read(src/"header.lua"),
         read(HERE/"viewport.lua"),
-        scripts(src, "common telemetry transport pages backup controller curves palette navigation design"),
+        scripts(src, "common telemetry transport pages backup demo controller curves palette navigation design"),
         "local draw\nif compactLCD then",
         "art = {\n" + "\n".join(art) + "\n}",
         scripts(PA, "header home appearance live_views"),

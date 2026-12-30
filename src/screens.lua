@@ -12,18 +12,24 @@ end
 local function headData()
   voltsText=num(tele.v,"%.1f").."V"
   qualityText=num(tele.lq).."%"
+  ui.badge=fc.badge()
+  ui.homeName=fc.cold and not fc.ready and "Appearance" or ui.craftName
+  ui.storage=fc.notice()
 end
 local function flight()
   local status=ui.view=="status"
-  local state=fc.blocked and "CHECK ARM" or tele.state
+  local state=demo.active and "DEMO" or fc.guard or tele.state
   local armed=state=="ARMED"
   local waiting=state=="DISARMED" and not status
   local fail=state=="FAILSAFE"
   local c=fail and 0xE61731 or accent
   lcd.clear(rgb(bg))
   logo(12,10,bg,accent,second)
-  label(85,10,fit(ui.craftName,222,mid),fg,mid)
-  label(86,43,"CRSF   /   "..tele.mode.."   /   READ ONLY",sub,small)
+  label(85,10,fit(fc.cold and not fc.ready and "Connection" or ui.craftName,222,mid),fg,mid)
+  local detail=status and fc.ready and ("BF "..fc.version.." / API 1."..pages.api)
+    or "CRSF   /   "..(state=="NO FM" and (tele.hasFM and "FM: no data" or "FM: not found")
+    or fit(tele.fm or "--",70,small).."   /   READ ONLY")
+  label(86,43,fit((status and VERSION.." / " or "")..detail,234,small),sub,small)
   panel(325,13,143,48,radius,c)
   if armed then dot(346,37,5,on) end
   centered(armed and 405 or 396,23,waiting and "SYNC" or state,fail and 0xFFFFFF or on,
@@ -53,23 +59,23 @@ local function flight()
   stat(5,"RX SNR",num(tele.snr),"dB")
   stat(6,tele.alt and "Baro alt" or "GPS alt",num(tele.alt or tele.gpsalt,"%.1f"),"m")
   panel(12,277,366,36,radius,card)
-  if armed or status then
+  if not fc.uncertain and (armed or status and state=="DISARMED") then
     label(23,287,"GPS",second,small)
     label(65,284,num(tele.sats).." sats",fg,bold)
     box(154,285,1,20,edge)
     label(170,287,"Speed",sub,small)
     right(362,284,num(tele.speed).." km/h",fg,bold)
   else
-    local msg=fail and "Failsafe detected" or state=="NO LINK" and "Waiting for CRSF telemetry" or
-      state=="NO FM" and "Check FM in Discover new sensors" or waiting and "Checking flight mode" or
+    local msg=fc.linkHint() or fail and "Failsafe detected" or waiting and "Checking flight mode" or
       "Flight status unknown. Settings locked."
-    label(23,285,msg,fg,bold)
+    label(23,285,msg,fg,lcd.sizeText(msg,bold)>344 and small or bold)
   end
   key(386,277,82,36,status and "< Back" or "Exit")
 end
 local function slotScreen()
   local s=ui.slots
-  top(s.restore and "Restore from SD" or "Back up to SD","FC "..string.sub(fc.uid,17).."   /   "..fc.slot)
+  if demo.active then top(s.restore and "Restore" or "Back up","DEMO   /   "..fc.slot)
+  else top(s.restore and "Restore from SD" or "Back up to SD","FC "..string.sub(fc.uid,17).."   /   "..fc.slot) end
   for i,name in ipairs(slotNames) do
     local y=60+48*(i-1)
     local hot,selectable=s.index==i,s.restore or i>2
@@ -156,18 +162,32 @@ local function dialogScreen()
 end
 draw=function()
   pick()
-  if ui.view=="home" then headData() render[style]()
+  if ui.view=="home" and ui.more then desk.more()
+  elseif ui.view=="home" then headData() render[style]()
   elseif ui.view=="flight" or ui.view=="status" then flight()
   elseif ui.view=="slots" then slotScreen()
   elseif ui.view=="list" then desk.draw()
   elseif ui.view=="edit" then desk.detail()
+  elseif ui.view=="position" then desk.position()
   elseif ui.view=="dialog" then dialogScreen()
+  elseif ui.view=="busy" and ui.preview then
+    desk.draw()
+    box(0,252,480,68,bg)
+    panel(10,261,331,50,radius,card)
+    label(21,265,"PREVIEW   /   READ ONLY",second,small)
+    label(21,283,demo.active and "DEMO   /   Nova 5" or "Checking live values...",fg,bold)
+    key(350,261,120,50,"Cancel")
   elseif ui.view=="busy" then
     lcd.clear(rgb(bg))
-    centered(240,104,ui.note,fg,mid)
+    centered(240,104,demo.active and "DEMO   /   Nova 5" or ui.note,fg,mid)
     panel(100,156,280,6,3,edge)
-    panel(100+floor(getTime()/2)%211,156,70,6,3,accent)
-    centered(240,182,fc.writing and "Keep power on. Do not arm." or "MSP   /   CRSF",sub,bold)
+    if ui.progress then
+      panel(100,156,35*ui.progress,6,3,accent)
+      centered(240,182,"Initial sync   /   "..ui.progress.." of 8",sub,bold)
+    else
+      panel(100+floor(getTime()/2)%211,156,70,6,3,accent)
+      centered(240,182,demo.active and "Virtual aircraft" or fc.writing and "Keep power on. Do not arm." or "MSP   /   CRSF",sub,bold)
+    end
     if not fc.writing then key(145,257,190,48,"Cancel") end
   end
 end

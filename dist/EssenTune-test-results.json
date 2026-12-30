@@ -29,9 +29,10 @@
       "touch": false,
       "identical_frames": 126,
       "release_native_crsf": true,
-      "editable_fields": 98,
+      "editable_fields": 137,
+      "osd_anchors": 18,
       "restore_slots": 5,
-      "tool_sha256": "c498e4946050a2345f385a6eb190891bb372d65b5e3b0a12ae4f338b7763baeb"
+      "tool_sha256": "696961338a46ff42b5fde2eb9342dfaf0701f9b6441ed9e6872f5cae5c044d4d"
     },
     "v15": {
       "size": [
@@ -59,9 +60,10 @@
       "touch": true,
       "identical_frames": 126,
       "release_native_crsf": true,
-      "editable_fields": 98,
+      "editable_fields": 137,
+      "osd_anchors": 18,
       "restore_slots": 5,
-      "tool_sha256": "c498e4946050a2345f385a6eb190891bb372d65b5e3b0a12ae4f338b7763baeb"
+      "tool_sha256": "696961338a46ff42b5fde2eb9342dfaf0701f9b6441ed9e6872f5cae5c044d4d"
     },
     "tx16s": {
       "size": [
@@ -89,9 +91,10 @@
       "touch": true,
       "identical_frames": 126,
       "release_native_crsf": true,
-      "editable_fields": 98,
+      "editable_fields": 137,
+      "osd_anchors": 18,
       "restore_slots": 5,
-      "tool_sha256": "c498e4946050a2345f385a6eb190891bb372d65b5e3b0a12ae4f338b7763baeb"
+      "tool_sha256": "696961338a46ff42b5fde2eb9342dfaf0701f9b6441ed9e6872f5cae5c044d4d"
     },
     "t15": {
       "size": [
@@ -119,9 +122,10 @@
       "touch": true,
       "identical_frames": 126,
       "release_native_crsf": true,
-      "editable_fields": 98,
+      "editable_fields": 137,
+      "osd_anchors": 18,
       "restore_slots": 5,
-      "tool_sha256": "c498e4946050a2345f385a6eb190891bb372d65b5e3b0a12ae4f338b7763baeb"
+      "tool_sha256": "696961338a46ff42b5fde2eb9342dfaf0701f9b6441ed9e6872f5cae5c044d4d"
     },
     "t15pro": {
       "size": [
@@ -149,9 +153,10 @@
       "touch": true,
       "identical_frames": 126,
       "release_native_crsf": true,
-      "editable_fields": 98,
+      "editable_fields": 137,
+      "osd_anchors": 18,
       "restore_slots": 5,
-      "tool_sha256": "c498e4946050a2345f385a6eb190891bb372d65b5e3b0a12ae4f338b7763baeb"
+      "tool_sha256": "696961338a46ff42b5fde2eb9342dfaf0701f9b6441ed9e6872f5cae5c044d4d"
     },
     "t15h7": {
       "size": [
@@ -179,9 +184,10 @@
       "touch": true,
       "identical_frames": 126,
       "release_native_crsf": true,
-      "editable_fields": 98,
+      "editable_fields": 137,
+      "osd_anchors": 18,
       "restore_slots": 5,
-      "tool_sha256": "c498e4946050a2345f385a6eb190891bb372d65b5e3b0a12ae4f338b7763baeb"
+      "tool_sha256": "696961338a46ff42b5fde2eb9342dfaf0701f9b6441ed9e6872f5cae5c044d4d"
     },
     "t22": {
       "size": [
@@ -209,9 +215,10 @@
       "touch": true,
       "identical_frames": 126,
       "release_native_crsf": true,
-      "editable_fields": 98,
+      "editable_fields": 137,
+      "osd_anchors": 18,
       "restore_slots": 5,
-      "tool_sha256": "c498e4946050a2345f385a6eb190891bb372d65b5e3b0a12ae4f338b7763baeb"
+      "tool_sha256": "696961338a46ff42b5fde2eb9342dfaf0701f9b6441ed9e6872f5cae5c044d4d"
     },
     "gx15": {
       "size": [
@@ -239,9 +246,10 @@
       "touch": true,
       "identical_frames": 126,
       "release_native_crsf": true,
-      "editable_fields": 98,
+      "editable_fields": 137,
+      "osd_anchors": 18,
       "restore_slots": 5,
-      "tool_sha256": "c498e4946050a2345f385a6eb190891bb372d65b5e3b0a12ae4f338b7763baeb"
+      "tool_sha256": "696961338a46ff42b5fde2eb9342dfaf0701f9b6441ed9e6872f5cae5c044d4d"
     },
     "tx15": {
       "size": [
@@ -269,9 +277,10 @@
       "touch": true,
       "identical_frames": 126,
       "release_native_crsf": true,
-      "editable_fields": 98,
+      "editable_fields": 137,
+      "osd_anchors": 18,
       "restore_slots": 5,
-      "tool_sha256": "c498e4946050a2345f385a6eb190891bb372d65b5e3b0a12ae4f338b7763baeb"
+      "tool_sha256": "696961338a46ff42b5fde2eb9342dfaf0701f9b6441ed9e6872f5cae5c044d4d"
     },
     "tx16smk3": {
       "size": [
@@ -299,9 +308,10 @@
       "touch": true,
       "identical_frames": 126,
       "release_native_crsf": true,
-      "editable_fields": 98,
+      "editable_fields": 137,
+      "osd_anchors": 18,
       "restore_slots": 5,
-      "tool_sha256": "c498e4946050a2345f385a6eb190891bb372d65b5e3b0a12ae4f338b7763baeb"
+      "tool_sha256": "696961338a46ff42b5fde2eb9342dfaf0701f9b6441ed9e6872f5cae5c044d4d"
     }
   }
 }

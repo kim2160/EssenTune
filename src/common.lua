@@ -7,7 +7,10 @@ local menu={
   {"Rates","rates",2},   {"Tuning","tuning",3},
   {"VTX","vtx",6},       {"OSD","osd",5},
   {"PIDs","pid",1},      {"Filters","filter",4},
-  {"Back up","copy",9},  {"Restore","restore",10}
+  {"Back up","copy",9},  {"Restore","restore",10},
+  {"GPS Rescue","Return path",11}, {"GPS PIDs","Rescue gains",12},
+  {"Battery","Cells and capacity",13}, {"Failsafe","Signal loss",14},
+  {"Receiver","Sticks and smoothing",15}
 }
 local title,icons={},{}
 for i,entry in ipairs(menu) do title[i],icons[i]=entry[1],entry[2] end

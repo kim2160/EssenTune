@@ -14,11 +14,11 @@ def main():
     script = read(HERE / "radio.lua").split("-- include release")[0] + PEER + """
 nativeFM("AIR*")
 tool.init()
-for i=1,45 do
+for i=1,preloadSteps do
   now=now+5
   assert(tool.run(0)==0)
 end
-assert(requests==7 and #writes==0)
+assert(requests==preloadReads and #writes==0)
 capture("home")
 assert(tool.run(EVT_VIRTUAL_EXIT)==1)
 """

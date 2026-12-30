@@ -37,9 +37,11 @@ local function switch(fm)
   nativeFM(fm) step()
 end
 local function land()
+  local before=requests
   switch("AIR*")
-  for i=1,8 do step() end
-  settle("home")
+  for i=2,preloadSteps do step() end
+  view("home")
+  assert(requests==before+preloadReads,"Incomplete disarmed preload")
 end
 local function center(i)
   local c=tool.controls()
@@ -93,7 +95,7 @@ tool.init()
 step()
 view("flight") save("flight")
 assert(t.state=="ARMED" and t.v>3.7 and t.lq==98 and t.alt==18.5)
-for _,name in ipairs({"!FS!","!FS!*","AIR?","WAIT","?","UNKNOWN*","AIR!"}) do
+for _,name in ipairs({"!FS!","!FS!*","!FS!?","!FS!!","WAIT","?","UNKNOWN*","AIR!!","AIR!?"}) do
   switch(name)
   for i=1,15 do step(enter) tap(55,104) step(pg) end
   view("flight") assert(requests==0 and not t.safe)
@@ -109,7 +111,7 @@ if not testTheme or testTheme==11 then
 local hitfile=assert(io.open("/hits.csv","w"))
 for j=1,14 do
   local c,style,f=tool.controls()
-  assert(style==(j+9)%14+1 and f==1)
+  assert(style==(j-2+(testTheme or 1))%14+1 and f==1)
   save("theme"..style)
   for i=0,12 do
     assert(io.write(hitfile,style..","..i..","..table.concat(c[i],",").."\n"))
@@ -140,7 +142,27 @@ for j=1,14 do
       assert(ui.fields[1].name==fields[1].name,"Wrong page "..style.."/"..i)
       save("t"..style.."-m"..i)
       if j==1 then save("menu"..i) end
-      if i==7 then
+      if i==3 then
+        assert(#ui.groups==3 and ui.fields[1].value==3)
+        tap(268,27)
+        assert(ui.group==3 and ui.groups[3].name=="Rate type")
+        save("t"..style.."-rate-type")
+        for n=0,4 do
+          if n~=ui.fields[1].value then
+            tap(84+n%3*156,108+math.floor(n/3)*60)
+            view("dialog")
+            assert(ui.dialog.title=="Change rate type?" and ui.dialog.go)
+            save("t"..style.."-rate-"..n)
+            step(back) view("list")
+            assert(ui.group==3 and ui.fields[1].value==3)
+          end
+        end
+        tap(449,27) assert(ui.group==1)
+      elseif i==6 then
+        tap(358,135) view("position")
+        save("t"..style.."-osd-position")
+        tap(65,287) view("list")
+      elseif i==7 then
         assert(#ui.groups==3 and #ui.fields==23)
         tap(449,27)
         assert(ui.group==2 and ui.index==16)
@@ -193,6 +215,38 @@ for j=1,14 do
   end
   local _,_,wrap=tool.controls()
   assert(wrap==1)
+  -- The second home uses the same five tile bounds on every wide theme.
+  -- Follow the actual tap and PAGE routes for every screenshot.
+  local beforeMore=requests
+  tap(454,290) view("home")
+  assert(ui.more==11 and requests==beforeMore)
+  save("t"..style.."-more")
+  for id=11,15 do
+    local r=assert(ui.moreHits[id])
+    assert(r[1]==10+(id-11)%2*236 and r[2]==58+math.floor((id-11)/2)*73)
+    assert(r[3]==(id==15 and 460 or 224) and r[4]==65)
+    tap(r[1]+math.floor(r[3]/2),r[2]+32) settle("list")
+    local count=({4,2,1,2,2})[id-10]
+    assert(ui.pageId==id and #ui.groups==count)
+    if id>=14 then
+      local g1,g2=ui.groups[1],ui.groups[2]
+      assert(g1.name==(id==14 and "Stage 2" or "Sticks") and g2.name==(id==14 and "Landing" or "Smoothing"))
+      assert(table.concat(g1.ids,",")=="1,2,3,4" and table.concat(g2.ids,",")==(id==14 and "5,6" or "5,6,7,8"))
+    end
+    for k=1,count do
+      assert(ui.group==k)
+      save("t"..style.."-m"..id.."-"..k)
+      if count>1 then
+        if k%2==1 then tap(449,27) else step(pg) end
+      end
+    end
+    assert(ui.group==1)
+    tap(46,27) view("home")
+    assert(ui.more==id)
+  end
+  tap(50,27) view("home") assert(not ui.more)
+  step(pg) assert(ui.more==11)
+  step(back) view("home") assert(not ui.more and #writes==0)
   step(EVT_VIRTUAL_ENTER_LONG) view("design") step(back)
   local beforeArm=requests
   tile(1) view("status")
@@ -207,7 +261,7 @@ end
 io.close(hitfile)
 end
 local _,initialTheme=tool.controls()
-assert(initialTheme==(testTheme or 11))
+assert(initialTheme==(testTheme or 1))
 assert(#writes==0)
 -- MSP_NAME is a separate, optional display label. Never derive it from the TX model.
 switch("")
@@ -245,14 +299,14 @@ save("profile-edit") tap(241,201) view("dialog") step(back)
 step(EVT_VIRTUAL_ENTER_LONG) step(back)
 assert(#writes==0)
 tile(11) view("design") save("appearance")
-tap(439,98) tap(102,212) tap(380,289)
+tap(25+33*(initialTheme%14),143) tap(102,212) tap(380,289)
 view("home")
 tool.init() land()
 local _,customStyle=tool.controls()
 assert(customStyle==initialTheme%14+1)
 save("custom")
 step(EVT_VIRTUAL_ENTER_LONG) view("design")
-step(enter) step(prev) step(enter)
+step(prev) step(enter)
 step(nextKey) step(enter) step(prev) step(enter)
 for i=1,4 do step(nextKey) end
 step(enter) view("home")
@@ -463,8 +517,12 @@ tool.init() land()
 change(1) drop=202 option() settle("dialog") assert(ui.dialog.title=="Check the aircraft") step(enter) drop=nil
 assert(#writes==before+3,"write replay")
 switch("") view("flight")
+local interrupted=requests
+for i=1,45 do step() end
+view("flight") -- An uncertain write must remain locked throughout link loss.
 switch("AIR*") for i=1,12 do step() end
 view("dialog") assert(ui.dialog.title=="Interrupted write")
+assert(requests==interrupted,"Unexpected preload after interrupted write")
 step(enter)
 tool.init() land()
 before=#writes
@@ -474,8 +532,10 @@ assert(#writes==before+1 and writes[#writes]==202)
 switch("AIR") view("flight")
 for i=1,42 do step() end
 assert(#writes==before+1 and not tool.bus.busy())
+interrupted=requests
 switch("AIR*") for i=1,10 do step() end
 assert(ui.dialog and ui.dialog.title=="Interrupted write")
+assert(requests==interrupted,"Unexpected preload after interrupted write")
 errorFrame("interrupted")
 step(enter)
 for cmd,data in pairs((function()

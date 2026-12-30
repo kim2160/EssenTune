@@ -63,12 +63,14 @@ local function draft(name,direction)
   key(direction or plus) key(enter) view("list")
   assert(f.value~=f.start,name)
 end
-local function land()
+local function land(expectedTheme)
+  local before=requests
   nativeFM("AIR*")
-  key(nil,40)
+  key(nil,preloadSteps)
   view("home")
+  assert(requests==before+preloadReads,"Incomplete disarmed preload")
   local _,style,focus=tool.controls()
-  assert(style==testTheme and focus==1 and tool.tele.safe)
+  assert(style==(expectedTheme or testTheme) and focus==1 and tool.tele.safe)
 end
 
 nativeFM("AIR")
@@ -78,19 +80,31 @@ key(enter) key(plus)
 assert(requests==0 and tool.tele.state=="ARMED")
 land()
 capture("home")
-key(long) view("design") assert(not ui.appearance.edit) capture("design")
-key(long) assert(ui.appearance.style==11 and ui.appearance.letter=="ACRO" and not ui.appearance.edit)
+key(long) view("design") assert(ui.appearance.index==1) capture("design")
+key(plus) assert(ui.appearance.style==testTheme%14+1)
+key(back) view("home")
+key(long) view("design") assert(ui.appearance.style==testTheme)
+key(long) assert(ui.appearance.style==1 and ui.appearance.letter=="ACRO" and not ui.appearance.edit)
 key(back)
 open(1,"status") capture("status") key(back)
-assert(requests==7)
+assert(requests==preloadReads)
 
 -- Every encoder stop, including group boundaries and both Orig shortcuts.
-local ids={7,3,4,8,6,5,2}
-local names={"pid","rate","tuning","filter","osd","vtx","profile"}
+local ids={7,3,4,8,6,5,2,11,12,13,14,15}
+local names={"pid","rate","tuning","filter","osd","vtx","profile","rescue","gps-pids","battery","failsafe","receiver"}
 local seen,groups=0,0
 for id,slot in ipairs(ids) do
-  open(slot)
-  assert(ui.pageId==id)
+  if slot>10 then
+    if slot==11 then key(pg) capture("more") else key(plus) end
+    assert(ui.more==slot)
+    key(enter) settle("list")
+  else open(slot) end
+  assert(ui.pageId==(slot>10 and slot or id))
+  if id==6 then
+    local b=ui.fields[1]
+    assert(b.choices[5]=="Raceband" and b.choices[4]=="FatShark")
+    assert(table.concat(b.codes)=="ABEFR" and b.value==5)
+  end
   local covered={}
   for gi,g in ipairs(ui.groups) do
     groups=groups+1
@@ -108,9 +122,13 @@ for id,slot in ipairs(ids) do
         key(enter) view("edit")
         key(step) assert(ui.edit==goal,f.name)
         key(long) assert(ui.edit==start,f.name.." detail Orig")
-        key(step) key(enter) view("list")
+        key(step) key(enter)
+        if id==2 and i==1 then title("Change rate type?") accept() f=ui.fields[1] end
+        view("list")
         assert(f.value==goal and f.start==start,f.name.." draft")
-        key(long) assert(f.value==start,f.name.." list Orig")
+        key(long)
+        if id==2 and i==1 then title("Change rate type?") accept() f=ui.fields[1] end
+        assert(f.value==start,f.name.." list Orig")
       end
       key(plus)
     end
@@ -121,7 +139,8 @@ for id,slot in ipairs(ids) do
   key(pg) assert(ui.group==1)
   key(back) view("home")
 end
-assert(seen==98 and #writes==0,"Editable fields "..seen)
+key(back) view("home") assert(not ui.more)
+assert(seen==137 and #writes==0,"Editable fields "..seen)
 print("PASS keys "..seen.." fields, "..groups.." groups, detail and list Orig")
 
 local function stored(index)
@@ -312,10 +331,20 @@ for _,mode in ipairs({"AIR","!FS!",""}) do
   change()
   local n=requests
   nativeFM(mode) key(enter)
-  view("flight")
-  key(plus) key(pg) key(enter) key(long)
+  if mode=="" then
+    view("home")
+    assert(tool.tele.state=="NO LINK" and ui.craftName=="CRAFT_NAME")
+  else
+    view("flight")
+    key(plus) key(pg) key(enter) key(long)
+    view("flight")
+  end
   assert(not ui.fields and not ui.dialog and requests==n)
-  if mode=="" then capture("lost") end
+  if mode=="" then
+    capture("lost")
+    key(nil,45) view("home")
+    assert(requests==n and not ui.fields and not ui.dialog and not tool.bus.busy())
+  end
   land()
 end
 -- Also guard against an armed or failsafe status in MSP while FM says safe.
@@ -338,7 +367,9 @@ change() accept()
 for i=1,60 do if #writes>before+2 then break end key() end
 nativeFM("AIR") key(nil,40) view("flight")
 assert(#writes==before+3 and writes[#writes]==202 and not tool.bus.busy())
+local interrupted=requests
 nativeFM("AIR*") key(nil,40) title("Interrupted write")
+assert(requests==interrupted,"Unexpected preload after interrupted write")
 capture("interrupted")
 assert(#writes==before+3)
 print("PASS timeout, SD error, stale UID/profile/data, armed, failsafe, link loss, mismatch and interrupted write")
@@ -347,11 +378,14 @@ print("PASS timeout, SD error, stale UID/profile/data, armed, failsafe, link los
 tool.init() land()
 local function styleChange(step,expected,logo)
   key(long) view("design")
-  for i=1,5 do
+  key(step) assert(ui.appearance.style==expected)
+  key(enter) assert(ui.appearance.index==1 and not ui.appearance.edit)
+  key(plus)
+  for i=2,5 do
     key(enter) key(step) key(enter) key(plus)
   end
   key(enter) view("home")
-  tool.init() key(nil,40) view("home")
+  tool.init() land(expected)
   key(long) view("design")
   assert(ui.appearance.style==expected and ui.appearance.letter==logo)
   key(back)

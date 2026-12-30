@@ -30,9 +30,11 @@ local function expect(view,title)
   if title then assert(ui.dialog.title==title,"Expected "..title..", got "..ui.dialog.title) end
 end
 local function land()
+  local before=requests
   nativeFM("AIR*")
-  for i=1,9 do step() end
+  for i=1,preloadSteps do step() end
   expect("home")
+  assert(requests==before+preloadReads,"Incomplete disarmed preload")
 end
 local function tile(i)
   expect("home")
@@ -68,17 +70,65 @@ tile(1) expect("status")
 assert(tool.tele.state=="DISARMED" and tool.tele.lq==98)
 tap(425,295) expect("home")
 tile(11) expect("design")
-tap(438,93) assert(ui.appearance.style==style%14+1)
+tap(345,90) assert(ui.appearance.style==style)
+tap(430,90) assert(ui.appearance.style==style)
+local swatch=25+33*(style%14)
+tap(swatch,143)
+assert(ui.appearance.style==style%14+1 and ui.appearance.index==1 and not ui.appearance.edit)
+slide(swatch,143,25+33*((style+1)%14),143)
+assert(ui.appearance.style==(style+1)%14+1)
 tap(45,25) expect("home")
 local _,afterCancel=tool.controls()
 assert(style==afterCancel and requests==idle)
+
+-- Second home page. Select every new field by touch, change it and
+-- restore Orig. Neither browsing nor a local draft may send a SET.
+tap(455,289) expect("home") assert(ui.more==11)
+local modified=0
+for id=11,15 do
+  tap(122+(id-11)%2*236,90+floor((id-11)/2)*73)
+  expect("list") assert(ui.pageId==id)
+  for n,g in ipairs(ui.groups) do
+    if n>1 then tap(450,26) end
+    assert(ui.group==n)
+    for j,i in ipairs(g.ids) do
+      local f=ui.fields[i]
+      if i~=ui.index then
+        local h=math.min(60,floor(192/#g.ids))
+        tap(68,57+(j-1)*h+floor(h/2))
+      end
+      assert(ui.index==i)
+      if not f.locked then
+        local dir=f.start+f.step<=f.max and 1 or -1
+        tap(dir==1 and 278 or 36,285) assert(f.value==f.start+dir*f.step,f.name)
+        tap(356,282) assert(f.value==f.start,f.name)
+        modified=modified+1
+      end
+    end
+  end
+  tap(44,28) expect("home") assert(ui.more==id)
+end
+assert(modified==38 and #writes==0)
+slide(62,154,419,154,true) expect("home") assert(not ui.more)
 
 -- All eight settings/status tiles plus both snapshot actions, no keyboard.
 local pageForSlot={0,7,2,3,6,5,1,4}
 for i=2,8 do
   tile(i) expect("list")
   assert(ui.pageId==pageForSlot[i],"Wrong menu for tile "..i)
-  if i==4 then
+  if i==3 then
+    tap(268,27) assert(ui.group==3)
+    tap(220,106) expect("dialog","Change rate type?")
+    tap(114,286) expect("list") assert(ui.fields[1].value==3)
+    tap(220,106) tap(390,286) expect("list") assert(ui.fields[1].value==1)
+    tap(350,284) tap(390,286) expect("list") assert(ui.fields[1].value==3)
+  elseif i==6 then
+    tap(361,127) expect("position")
+    tap(82,99) assert(ui.pos.x==6 and ui.pos.y==3)
+    slide(82,99,138,123,false) assert(ui.pos.x==11 and ui.pos.y==5)
+    tap(417,287) expect("list") assert(ui.fields[1].xy==171)
+    tap(349,284) assert(ui.fields[1].xy==33)
+  elseif i==4 then
     -- A drag on a gain track adjusts the setting instead of paging.
     slide(254,114,350,114,false)
     assert(ui.group==1 and ui.fields[2].value>=155 and ui.fields[2].start==100)

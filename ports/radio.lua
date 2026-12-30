@@ -26,6 +26,6 @@ function tool.run(event, touch)
 end
 
 -- include release
-assert(sent >= requests and received > 0 and #writes == 6)
+assert(sent >= requests and received > 0 and #writes == (expectedWrites or 6))
 assert(push() == true and pop() == nil and #frames == 0)
 print("PASS EdgeTX CRSF TX/RX queues, CRC rejection, " .. sent .. " TX / " .. received .. " RX")

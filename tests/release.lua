@@ -5,8 +5,8 @@ local function advance(n)
 end
 nativeFM("AIR*")
 tool.init()
-advance(40)
-assert(requests==7)
+advance(preloadSteps)
+assert(requests==preloadReads and #writes==0)
 capture("release-home")
 for i=1,14 do
   assert(tool.run(EVT_VIRTUAL_NEXT_PAGE)==0)
@@ -17,19 +17,19 @@ capture("release-cycle")
 assert(tool.run(EVT_VIRTUAL_ENTER)==0)
 advance(8)
 capture("release-status")
-assert(requests==7)
+assert(requests==preloadReads)
 assert(tool.run(EVT_VIRTUAL_EXIT)==0)
 for i=1,6 do assert(tool.run(EVT_VIRTUAL_NEXT)==0) end
 assert(tool.run(EVT_VIRTUAL_ENTER)==0)
 advance(20)
-assert(requests==11)
+assert(requests==preloadReads+3)
 capture("release-list")
 local function tap(x,y)
   now=now+5
   assert(tool.run(EVT_TOUCH_TAP,{x=x,y=y,tapCount=1})==0)
 end
 local function tile(i)
-  local pos=(homeHits or {[7]={92,235},[9]={229,288},[10]={405,289}})[i]
+  local pos=(homeHits or {[7]={298,208},[9]={82,288},[10]={231,289}})[i]
   tap(pos[1],pos[2])
 end
 local function keys(...)

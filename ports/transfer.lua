@@ -12,7 +12,9 @@ local function open()
   key(enter) key(nil,35)
 end
 local function connect()
-  nativeFM("AIR*") tool.init() key(nil,40)
+  local before=requests
+  nativeFM("AIR*") tool.init() key(nil,preloadSteps)
+  assert(requests==before+preloadReads)
   key(minus) open()
 end
 db[112][1],db[112][5]=47,86

@@ -1,6 +1,36 @@
 -- Non-blocking MSP controller. All configuration writes are initiated from
 -- the review dialog. Never queue writes for a later disarm or reconnection.
+-- The radio sensor functions retain the real tele upvalue. Only the UI
+-- and the controller below can see the simulated instruments and adapters.
+local radioBus,radioBackup,sensors=bus,backup,tele
+local bus,backup,tele=radioBus,radioBackup,sensors
 local fc={}
+function fc.badge()
+  if demo.active then return "DEMO" end
+  if fc.lock then return "LOCKED" end
+  if fc.ready and tele.state=="NO FM" and not tele.seenFM then return "MSP" end
+  if tele.state=="DISARMED" and not tele.safe then return "SYNC" end
+  return tele.state
+end
+function fc.notice()
+  if demo.active then return compactLCD and "RTN to exit" or "EXIT ends demo" end
+  if fc.lock then return "FC locked" end
+  if fc.ready then return backupText end
+  if fc.cold then
+    if tele.state=="NO FM" and not tele.seenFM then return "MSP check" end
+    return "FC locked"
+  end
+  return backupText
+end
+function fc.linkHint()
+  if fc.uncertain then return "Write interrupted. Verify FC settings!" end
+  if tele.state=="NO LINK" then return "Check receiver power and CRSF link" end
+  if tele.state=="NO FM" then
+    if not fc.cold or tele.seenFM then return "FM lost. Check telemetry and exit." end
+    if fc.ready then return "Synced  /  ARM checked via MSP" end
+    return "Select a menu to check via MSP"
+  end
+end
 local slotNames={"Original","Previous","Custom 1","Custom 2","Custom 3"}
 local MSP_NAME=10
 local function readName(data)
@@ -11,16 +41,26 @@ local function readName(data)
   return string.match(text,"^%s*(.-%S)%s*$") or unnamed
 end
 local function view(v)
+  -- Only initial sync and opening a page install a read-only continuation.
+  -- It must expire before a dialog, edit, backup or save can be entered.
+  if v~="busy" then fc.readOnly,fc.recovering=nil,nil end
   ui.view,dirty=v,true
 end
 local function home()
-  ui.pageId=nil
+  -- Keep read-only data for this connection, never a write permit or poll.
+  if fc.direct then
+    bus.reset(true)
+    fc.direct,fc.pending,fc.next,fc.delay=nil,nil,nil,nil
+  end
+  ui.preview,ui.progress,ui.opening=nil,nil,nil
+  ui.pageId,ui.pos=nil,nil
   ui.appearance,ui.slots=nil,nil
-  ui.adv,ui.layout,ui.groups,ui.targets=nil,nil,nil,nil
+  ui.adv,ui.meter,ui.layout,ui.groups,ui.targets=nil,nil,nil,nil,nil
   ui.fields,ui.raw,ui.dialog,ui.edit,ui.index,ui.job=nil,nil,nil,nil,nil,nil
   view("home")
 end
 local function dialog(titleText,lines,action,yes,back)
+  if demo.active and titleText~="Exit Demo?" then titleText="DEMO   /   "..titleText end
   ui.dialog={title=titleText,lines=lines,go=action,yes=yes or "OK",back=back or home,option=1,page=1}
   view("dialog")
 end
@@ -29,23 +69,31 @@ local function alert(titleText,lines,back)
   ui.dialog.alert=true
 end
 local function listing()
-  ui.dialog,ui.edit=nil,nil
+  ui.dialog,ui.edit,ui.pos=nil,nil,nil
   view("list")
 end
 local function waitFor(text)
-  ui.note=text
+  ui.note=fc.recovering and "Reconnecting..." or text
   view("busy")
 end
 local function valueText(f,n)
   local v=n or f.value
+  if f.auto and v==0 then return "Auto" end
   if f.choices and f.choices[v] then return tostring(f.choices[v]) end
   local k=f.scale or 1
   local format=k==1000 and "%.3f" or k==100 and "%.2f" or k==10 and "%.1f" or "%g"
   return string.format(format,v/k)..(f.unit and " "..f.unit or "")
 end
+local function xyText(xy)
+  local x,y=pages[5].coord(xy)
+  return "X"..x.." Y"..y
+end
+local function modified(f)
+  return f.value~=f.start or f.xy~=f.startXY or f.startField~=nil
+end
 local function changed(fields)
   local n=0
-  for _,f in ipairs(fields) do if f.value~=f.start then n=n+1 end end
+  for _,f in ipairs(fields) do if modified(f) then n=n+1 end end
   return n
 end
 local function remember(fields)
@@ -54,13 +102,20 @@ local function remember(fields)
 end
 local function summary(fields,lines)
   for _,f in ipairs(fields) do
-    if f.value~=f.start then
-      lines[#lines+1]={f.name,valueText(f,f.start),valueText(f)}
+    if f.value~=f.start or f.startField then
+      lines[#lines+1]={f.name,valueText(f.startField or f,f.start),valueText(f)}
+    end
+    if f.xy~=f.startXY then
+      lines[#lines+1]={f.name.." XY",xyText(f.startXY),xyText(f.xy)}
     end
   end
 end
 local function reject(reason)
-  bus.reset()
+  bus.reset(true)
+  ui.opening=nil
+  local direct,cmd=fc.direct,fc.pending or fc.reply
+  fc.cache,fc.optional,ui.progress,ui.preview=nil,nil,nil,nil
+  fc.direct=nil
   fc.next,fc.delay,fc.pending=nil,nil,nil
   local warn=fc.writing
   fc.writing=nil
@@ -78,11 +133,49 @@ local function reject(reason)
   elseif reason=="Manual tuning detected" then
     hint="Check slider settings in Configurator."
   end
+  if direct then
+    fc.ready,fc.uid,fc.slot,backupText=false,nil,nil,"--"
+    ui.craftName=unnamed
+    local page=pages[ui.pageId]
+    local context=VERSION.."   /   "..(page and page.name or "FC")
+    if cmd then context=context.."   /   MSP "..cmd end
+    home()
+    alert("FC check stopped",{reason or "Missing response",
+      context,"No settings sent.",hint})
+    ui.dialog.fcCheck=true
+    return
+  end
   alert("Action stopped",{reason or "Missing response","No settings were sent.",hint})
 end
-local function request(cmd,cb,payload)
-  if not tele.safe or (payload and not tele.recent) then return reject("Flight status expired") end
-  if not bus.send(cmd,payload) then return reject("MSP request unavailable") end
+local function recent(now)
+  local d=fc.direct
+  if not d then return tele.recent end
+  return d.valid and tele.state=="NO FM" and not tele.seenFM and
+    now>=d.checked and now-d.sampleStart<=75
+end
+local function request(cmd,cb,payload,band)
+  local d=fc.direct
+  if d then
+    if tele.state~="NO FM" or tele.seenFM then return reject("Flight status expired") end
+    -- Only discovery, identity and state reads may run before two valid
+    -- disarm samples. Every SET (including EEPROM) needs its own STATUS_EX.
+    if not d.valid and cmd~=1 and cmd~=2 and cmd~=3 and cmd~=160 and cmd~=119 and cmd~=150 and cmd~=230 and cmd~=MSP_NAME then
+      return reject("Disarm not confirmed")
+    end
+    if d.poll then
+      if d.after or payload then return reject("FC check busy") end
+      d.after=function() request(cmd,cb,nil,band) end
+      return
+    end
+    if payload then
+      if not d.permit or not recent(getTime()) then return reject("Flight status expired") end
+      d.permit=nil
+    end
+    -- Start the response clock only once EdgeTX accepts the request.
+    d.started=nil
+    d.sending=payload~=nil
+  elseif not tele.safe or (payload and not tele.recent) then return reject("Flight status expired") end
+  if not bus.send(cmd,payload,band) then return reject("MSP request unavailable") end
   if payload then fc.writing=true end
   fc.next,fc.pending=cb,cmd
 end
@@ -92,44 +185,192 @@ local function getUID(data)
   for _,n in ipairs(data) do uid=uid..string.format("%02X",n) end
   if not string.match(uid,"^0+$") and not string.match(uid,"^F+$") then return uid end
 end
-local function checkUID(nextStep)
-  request(160,function(data)
-    if getUID(data)~=fc.uid then
-      fc.ready=false
-      ui.craftName=unnamed
-      backupText="--"
-      return reject("Aircraft ID changed")
-    end
-    nextStep()
-  end)
+local function matchesUID(data)
+  if fc.uid and getUID(data)==fc.uid then return true end
+  fc.ready=false
+  ui.craftName=unnamed
+  backupText="--"
+  reject("Aircraft ID changed")
 end
-local function status(data)
-  if #data<24 or data[16]>15 or #data~=24+data[16] or data[14]<1 or data[14]>4 or data[11]>=data[14] or data[15]>=4 then return end
-  return "P"..(data[11]+1).."R"..(data[15]+1)
+local function checkUID(nextStep)
+  request(160,function(data) if matchesUID(data) then nextStep() end end)
 end
 -- MSP modes follow the order advertised by MSP_BOXIDS, not permanent IDs.
 local function unsafe(data)
-  if data[7]%2~=0 then return true end
+  if data[7]%2~=0 then return "ARMED" end
   local bit=fc.failsafe
   if not bit then return false end
   local index=floor(bit/8)
-  if index>=4+data[16] then return true end
+  if index>=4+data[16] then return "CHECK ARM" end
   local value=data[index<4 and 7+index or 13+index]
-  return floor(value/2^(bit%8))%2~=0
+  if floor(value/2^(bit%8))%2~=0 then return "FAILSAFE" end
 end
-local function checkState(nextStep,expected)
-  request(150,function(data)
-    if not status(data) or unsafe(data) then
-      fc.blocked=getTime()
-      return
+local function disarmed(data)
+  local why=unsafe(data)
+  if why then
+    fc.blocked,fc.guard=getTime(),why
+    return false
+  end
+  local d=fc.direct
+  if d then
+    local now=getTime()
+    if not fc.failsafe or not d.started or now<d.started or now-d.started>75 then
+      if d.started and now-d.started>75 and fc.reconnect() then return false end
+      reject("Missing or late arm check")
+      return false
     end
-    if status(data)~=(expected or fc.slot) then
+    d.checked,d.sampleStart=now,d.started
+  end
+  return true
+end
+local function acceptState(data,nextStep,expected,readOnly)
+    local slot,battery,rates,count=pages.status(data)
+    if not slot then
+      fc.ready=false
+      return reject("Invalid flight status")
+    end
+    if not disarmed(data) then return end
+    if slot~=(expected or fc.slot) or rates~=fc.rateCount or data[14]~=fc.pidCount
+        or battery~=fc.battery or count~=fc.batteryCount then
       fc.ready=false
       backupText="--"
       return reject("Active profiles changed")
     end
+    local d=fc.direct
+    if d and not readOnly then d.permit=true end
     nextStep(data)
+    if d then d.permit=nil end
+end
+local function checkState(nextStep,expected)
+  request(150,function(data) acceptState(data,nextStep,expected) end)
+end
+-- Fetch both samples in the same FC transaction for read-only navigation.
+-- No 230 reply can authorize a write. Discovery and writes keep separate
+-- samples. If the peer explicitly rejects 230, use the two ordinary GETs.
+local function pageCheck(nextStep)
+  local function separate()
+    checkUID(function() checkState(nextStep) end)
+  end
+  if fc.singleReads then return separate() end
+  request(230,function(data)
+    if not data then
+      fc.singleReads=true
+      return separate()
+    end
+    if #data<38 or #data>56 or data[1]~=12 or data[14]~=#data-14 then
+      fc.singleReads=true
+      return reject("Invalid combined reply")
+    end
+    if matchesUID({table.unpack(data,2,13)}) then
+      acceptState({table.unpack(data,15)},nextStep,nil,true)
+    end
   end)
+end
+-- An uninterrupted connection needs one new ID and state pair per page.
+-- Initial sync and recovery still require two disarm samples.
+-- No cached record ever grants a permit to send a SET.
+local function validateEntry(ready,warm)
+  if warm then
+    return pageCheck(function(data)
+      if fc.direct then fc.direct.valid=true end
+      ready(data)
+    end)
+  end
+  checkUID(function() checkState(function(data)
+    if not fc.direct then return ready(data) end
+    fc.delay=fc.direct.checked+35
+    fc.next=function() checkUID(function() checkState(function(fresh)
+      fc.direct.valid=true
+      ready(fresh)
+    end) end) end
+  end) end)
+end
+-- A slow read (especially OSD or PID_ADVANCED) occupies the only MSP
+-- transaction slot. Refresh identity and the arm state before exposing
+-- the result. Only a validated STATUS_EX reply renews the sample.
+local function afterRead(nextStep)
+  local d=fc.direct
+  if d and d.valid and getTime()-d.checked>=50 then
+    waitFor("Checking flight status")
+    -- No editor, write or SD operation is available during the first
+    -- read-only sync. Recheck the UID at its boundary, not on every row.
+    if ui.progress then return checkState(function() nextStep() end) end
+    if ui.opening then return pageCheck(function() nextStep() end) end
+    return checkUID(function() checkState(function() nextStep() end) end)
+  end
+  nextStep()
+end
+local function readBands(fields,ready,firstRow)
+  local band=fields[1]
+  local labels,codes,rows={},{},{}
+  band.choices,band.codes,band.rows=labels,codes,rows
+  for v=1,band.max do labels[v],codes[v]="Band "..v,"#"..v end
+  local function fetch(v)
+    if v>band.max then
+      for i=1,band.max do if not rows[i] then return ready() end end
+      if fc.cache then
+        fc.cache.bands={choices=labels,codes=codes,rows=rows,channels=fields[2].max}
+      end
+      return ready()
+    end
+    local function process(row)
+      -- Some FC builds do not expose band names. Preserve access to
+      -- the original indexed controls without guessing standard order.
+      if not row then return ready() end
+      local name,code=pages.bandInfo(row,v,fields[2].max)
+      if name then labels[v],codes[v],rows[v]=name,code,row end
+      if v==band.max then return fetch(v+1) end
+      afterRead(function() fetch(v+1) end)
+    end
+    if firstRow and v==band.value then return process(firstRow) end
+    waitFor("Reading VTX bands  "..v.." / "..band.max)
+    request(137,process,nil,v)
+  end
+  fetch(1)
+end
+local function knownBands(fields)
+  local b=fc.cache and fc.cache.bands
+  local f=fields[1]
+  if b and #b.rows==f.max and b.channels==fields[2].max then
+    f.choices,f.codes,f.rows=b.choices,b.codes,b.rows
+    return true
+  end
+end
+-- The cache is only a preview. Never supply these records to the backup,
+-- comparison before SET, or write/readback paths.
+local function preload(ready)
+  if fc.lock then return ready() end
+  local cache={uid=fc.uid,slot=fc.slot}
+  fc.cache=cache
+  local ids={2,1,8,3,4,5,6}
+  local function read(n)
+    local id=ids[n]
+    ui.progress=n
+    if not id then
+      waitFor("Checking aircraft")
+      return pageCheck(function(data)
+        cache[7]=data
+        cache.verified=true
+        ui.progress=nil
+        ready(data)
+      end)
+    end
+    -- The requested entry is read live immediately after the final check.
+    if id==ui.pageId or id==8 and ui.pageId==1 then return read(n+1) end
+    local p=pages[id]
+    waitFor("Loading "..p.name)
+    fc.optional=p.read
+    request(p.read,function(raw)
+      local fields=raw and p.decode(raw)
+      if fields then cache[id]=raw end
+      local function more() read(n+1) end
+      if not ids[n+1] and not fields then return more() end
+      afterRead(function()
+        if id==6 and fields then readBands(fields,more) else more() end
+      end)
+    end)
+  end
+  read(1)
 end
 local function updateBackup()
   local state,rev,count,bad={},{},0,false
@@ -161,40 +402,113 @@ local function sdFailure(why)
     "Check the SD card and free space.",
     ui.fields and "Your draft is still available." or "Check the selected slot before retrying."},back)
 end
-local function identify(nextStep)
-  fc.ready=false
-  ui.craftName=unnamed
-  waitFor("Checking Betaflight")
+local function readFirmware(nextStep,verify)
+  local function incompatible(reason)
+    fc.ready,fc.cache,fc.uid,fc.slot,fc.version,fc.battery=false,nil,nil,nil,nil,nil
+    ui.craftName,backupText=unnamed,"--"
+    if verify then return reject("Firmware changed. Reconnect.") end
+    fc.direct=nil
+    alert("Unsupported firmware",{reason,VERSION.." supports MSP 1.46-1.49",
+      "Check the FC version. No settings sent."})
+  end
   request(1,function(api)
-    if #api~=3 or api[2]~=1 or api[3]~=46 then return reject("Requires MSP API 1.46") end
+    if #api~=3 then return reject("Invalid MSP API reply") end
+    if not pages.supported(api) then
+      return incompatible("FC reports MSP API "..api[2].."."..api[3])
+    end
     request(2,function(id)
-      if #id~=4 or string.char(id[1],id[2],id[3],id[4])~="BTFL" then return reject("Betaflight required") end
+      if #id~=4 or string.char(id[1],id[2],id[3],id[4])~="BTFL" then
+        return incompatible("Betaflight required")
+      end
       request(3,function(ver)
-        if #ver~=3 or ver[1]~=4 or ver[2]~=5 then return reject("Requires Betaflight 4.5.x") end
-        fc.version="4.5."..ver[3]
-        request(160,function(data)
-          fc.uid=getUID(data)
-          if not fc.uid then return reject("Invalid aircraft ID") end
-          request(119,function(ids)
-            if ids[1]~=0 then return reject("ARM flag unavailable") end
-            fc.failsafe=nil
-            for i,v in ipairs(ids) do if v==27 then fc.failsafe=i-1 end end
-            request(150,function(d)
-              fc.slot=status(d)
-              if not fc.slot then return reject("Unknown flight status") end
-              if unsafe(d) then fc.blocked=getTime() return end
-              request(MSP_NAME,function(bytes)
-                ui.craftName=readName(bytes)
-                fc.ready=true
-                updateBackup()
-                nextStep()
-              end)
-            end)
+        local version=pages.firmware(api[3],ver)
+        if not version or (verify and (version~=fc.version or api[3]~=pages.api)) then
+          return incompatible("Check firmware for API 1."..api[3])
+        end
+        if api[3]==46 and tele.extended then return reject("Unexpected flight mode") end
+        pages.api,fc.version=api[3],version
+        nextStep()
+      end)
+    end)
+  end)
+end
+local function identify(nextStep,expectedUID)
+  fc.ready,fc.cache,fc.version,fc.uid,fc.slot,fc.battery=false,nil,nil,nil,nil,nil
+  ui.craftName=unnamed
+  fc.readOnly=nextStep
+  waitFor("Checking Betaflight")
+  readFirmware(function()
+    request(160,function(data)
+      fc.uid=getUID(data)
+      if not fc.uid then return reject("Invalid aircraft ID") end
+      if expectedUID and fc.uid~=expectedUID then return reject("Aircraft ID changed") end
+      request(119,function(ids)
+        if ids[1]~=0 then return reject("ARM flag unavailable") end
+        fc.failsafe=nil
+        for i,v in ipairs(ids) do
+          if (v==0 and i~=1) or (v==27 and fc.failsafe) then
+            return reject("Ambiguous flight flags")
+          end
+          if v==27 then fc.failsafe=i-1 end
+        end
+        if not fc.failsafe then return reject("Failsafe flag unavailable") end
+        request(150,function(d)
+          fc.slot,fc.battery,fc.rateCount,fc.batteryCount=pages.status(d)
+          if not fc.slot then return reject("Unknown flight status") end
+          fc.pidCount=d[14]
+          if not disarmed(d) then return end
+          local function ready()
+            if fc.direct then fc.direct.valid=true end
+            fc.ready=true
+            if ui.pageId~=9 and ui.pageId~=10 then updateBackup() end
+            preload(nextStep)
+          end
+          request(MSP_NAME,function(bytes)
+            ui.craftName=readName(bytes)
+            if not fc.direct then return ready() end
+            fc.delay=fc.direct.checked+35
+            fc.next=function() checkUID(function() checkState(ready) end) end
           end)
         end)
       end)
     end)
   end)
+end
+-- One bounded retry for a missing read-only status check. Never reuse
+-- fc.next: even a GET can be the last step before an SD or FC write.
+function fc.reconnect()
+  local d,open,previous=fc.direct,fc.readOnly,ui.view
+  if fc.recovering or fc.writing or fc.lock or fc.uncertain or fc.inFlight or fc.blocked
+      or demo.active or (d and (d.after or d.sending or d.done)) then return false end
+  if not open and (not d or previous=="busy" or not d.valid) then return false end
+  bus.reset(true)
+  fc.pending,fc.next,fc.delay,fc.optional=nil,nil,nil,nil
+  fc.direct=d and {} or nil
+  fc.recovering=true
+  ui.preview,ui.progress,ui.opening=nil,nil,nil
+  waitFor("Reconnecting...")
+  if not fc.ready then
+    identify(open,fc.uid)
+  else
+    validateEntry(function(data)
+      if not open then
+        if ui.dialog then ui.dialog.option=1 end
+        view(previous)
+      elseif fc.cache and not fc.cache.verified then
+        preload(open)
+      else
+        open(data)
+      end
+    end)
+  end
+  return true
+end
+-- A reflash can keep the same UID. Revalidate the version before a
+-- snapshot, restore or write, without adding traffic to ordinary page opens.
+local function verifySession(nextStep)
+  readFirmware(function()
+    checkUID(function() checkState(nextStep) end)
+  end,true)
 end
 -- Only settings with independently reproducible round trips are included.
 -- Do not restore profiles, VTX, OSD or sliders as a side effect of this set.
@@ -222,7 +536,7 @@ local function snapshot(index,revision)
         if not ok then return sdFailure(err) end
         updateBackup()
         dialog("Backup verified",{"Aircraft  "..string.sub(fc.uid,17).."    /    "..fc.slot,
-          "PIDs, rates, filters and advanced PID",slotNames[index].." saved on the SD card."})
+          "PIDs, rates, filters and advanced PID",slotNames[index]..(demo.active and " saved until demo ends." or " saved on the SD card.")})
       end)
     end)
   end)
@@ -231,6 +545,20 @@ local function same(a,b)
   if not a or not b or #a~=#b then return false end
   for i=1,#a do if a[i]~=b[i] then return false end end
   return true
+end
+-- Render a locked copy only after checking the current UID and profiles.
+-- All drawing fields are decoded again so a draft cannot mutate the cache.
+local function preview(id)
+  local c=fc.cache
+  if not c or c.uid~=fc.uid or c.slot~=fc.slot or not c[id] then return end
+  local fields=pages[id].decode(c[id])
+  if not fields then return end
+  if id==1 then
+    local extra=c[8] and pages[8].decode(c[8])
+    if not extra then return end
+    for _,f in ipairs(extra) do fields[#fields+1]=f end
+  elseif id==6 and not knownBands(fields) then return end
+  ui.preview,ui.raw,ui.fields=true,c[id],remember(fields)
 end
 local function jobEntry(i,raw,fields)
   if changed(fields)==0 then return end
@@ -252,24 +580,61 @@ local function checkReadback(job,index)
     for _,j in ipairs(job) do if j.p.reboot then reboot=true end end
     if job[1].id==7 then
       fc.slot=afterSlot(job[1])
+      fc.cache={uid=fc.uid,slot=fc.slot,verified=true}
     end
     updateBackup()
+    if demo.active then
+      return dialog("Changes applied",{"Nova 5    /    "..fc.slot,
+        "Saved to the virtual aircraft only.","Exiting Demo clears all practice data."})
+    end
     dialog("Saved and checked",{"Aircraft  "..string.sub(fc.uid,17).."    /    "..fc.slot,
        "The FC returned the requested values.",
        reboot and "Power cycle the FC before use." or "Settings verified."})
     return
   end
   waitFor("Verifying "..item.p.name)
-  request(item.p.read,function(raw)
+  local function verified(raw)
     local fields,err=item.p.decode(raw)
     if not fields then return reject(err) end
+    if item.id==15 then
+      for i=33,#item.raw do
+        if raw[i]~=item.raw[i] then return reject("Receiver ID changed") end
+      end
+    end
     for i,f in ipairs(item.fields) do
-      if f.value~=f.start and (not fields[i] or fields[i].name~=f.name or fields[i].value~=f.value) then
+      if modified(f) and (not fields[i] or fields[i].name~=f.name or fields[i].value~=f.value
+          or fields[i].xy~=f.xy or (f.xy and raw[f.pos+1]~=item.bytes[3])) then
         return reject("Mismatch: "..f.name)
       end
     end
+    -- Symmetric commands must preserve the unedited bytes as well. Slider
+    -- writes recompute filter values. OSD, VTX and profile SETs are partial.
+    if item.id==16 then
+      local pos=item.fields[1].pos
+      if #raw~=#item.raw then return reject("Voltage meters changed") end
+      for i,v in ipairs(item.raw) do
+        if raw[i]~=(i==pos and item.bytes[2] or v) then return reject("Voltage meters changed") end
+      end
+    elseif item.id==1 or item.id==2 or item.id==4 or item.id==8 or item.id>=11 then
+      for i,v in ipairs(item.bytes) do
+        if raw[i]~=v then return reject("Unexpected "..item.p.name.." change") end
+      end
+    end
+    local c=fc.cache
+    if c then
+      -- A profile switch invalidates all tuning data. Changes to the
+      -- simplified sliders may also recompute PID and filter values.
+      if item.id==7 then fc.cache=nil
+      else
+        if item.id==3 then c[1],c[4],c[8]=nil,nil,nil
+        elseif item.id==1 or item.id==4 or item.id==8 then c[3]=nil end
+        c[item.id]=raw
+      end
+    end
     checkReadback(job,index+1)
-  end)
+  end
+  if item.id==7 then return checkState(verified,afterSlot(item)) end
+  request(item.p.read,verified)
 end
 local function apply(job,reviewed)
   if fc.lock then return reject("Writes locked. Check FC.") end
@@ -283,15 +648,22 @@ local function apply(job,reviewed)
           -- Exactly once per confirmed job, after all comparisons and safety
           -- checks. This also makes a restore reversible, even from Previous.
           if i==1 then
-            if not tele.recent then return reject("Flight status expired") end
+            if not recent(getTime()) then return reject("Flight status expired") end
             local ok,why=backup.protect(fc.uid,fc.version,fc.slot,before)
             before=nil
             if not ok then return sdFailure(why) end
+            -- The SD card can stall. In MSP-only mode get new evidence
+            -- after the backup, even if the previous sample still fits.
+            if fc.direct then
+              return checkUID(function() checkState(function()
+                request(item.p.write,function() sendNext(i+1) end,item.bytes)
+              end) end)
+            end
           end
           request(item.p.write,function() sendNext(i+1) end,item.bytes)
         else
           request(250,function()
-            fc.delay=getTime()+150
+            fc.delay=getTime()+(demo.active and 0 or 150)
             fc.next=function()
               checkUID(function() checkState(function() checkReadback(job,1) end,afterSlot(job[1])) end)
             end
@@ -306,15 +678,52 @@ local function apply(job,reviewed)
     if item then
       local function validate(raw)
         if item.id~=7 and not same(raw,item.raw) then return reject("Values changed. Reload page.") end
+        if item.id==6 then
+          local band=item.fields[1]
+          local expected=band.rows and band.rows[band.value]
+          if expected then
+            return request(137,function(row)
+              if not same(row,expected) then return reject("VTX table changed. Reload.") end
+              preflight(i+1)
+            end,nil,band.value)
+          end
+        end
+        if item.id==14 and item.bytes[8]==2 then
+          -- BOXGPSRESCUE must be active on this build and craft. Never
+          -- switch on GPS as a side effect of editing the loss procedure.
+          return request(119,function(ids)
+            local supported=false
+            for _,v in ipairs(ids) do if v==46 then supported=true end end
+            if not supported then return reject("GPS Rescue unavailable") end
+            request(135,function(rescue)
+              if not pages[11].check(rescue) then
+                return reject("Check GPS Rescue config")
+              end
+              preflight(i+1)
+            end)
+          end)
+        end
         if item.p.validate then
           return request(item.p.validate,function(v)
-            if v[1]~=1 or v[2]~=1 or v[3]~=1 then return reject("Manual tuning detected") end
+            -- MSP 145 reports PID, gyro, D-term. SET 141 recalculates
+            -- only enabled groups, so a manual group may be switched off.
+            if #v~=3 or v[1]>1 or v[2]>1 or v[3]>1 then return reject("Invalid tuning status") end
+            if (item.bytes[1]~=0 and v[1]~=1) or (item.bytes[36]~=0 and v[2]~=1)
+                or (item.bytes[18]~=0 and v[3]~=1) then return reject("Manual tuning detected") end
             preflight(i+1)
           end)
         end
         preflight(i+1)
       end
       if before[item.p.read] then return validate(before[item.p.read]) end
+      if item.id==7 then return checkState(validate) end
+      if item.id==16 and job[1].id~=13 then
+        -- A scale-only edit still depends on the voltage source in MSP 32.
+        return request(32,function(raw)
+          if not same(raw,ui.raw) or raw[6]~=1 then return reject("Battery source changed") end
+          request(item.p.read,validate)
+        end)
+      end
       return request(item.p.read,validate)
     end
     local pid,adv
@@ -328,21 +737,22 @@ local function apply(job,reviewed)
     sendNext(1)
   end
   waitFor("Preparing automatic backup")
-  checkUID(function()
-    checkState(function()
-      collect(group,function(records)
-        -- A restore review covers all four groups, including those that
-        -- happened to match when its comparison was drawn.
-        if reviewed then
-          for cmd,bytes in pairs(reviewed) do
-            if not same(records[cmd],bytes) then return reject("Values changed. Review again.") end
-          end
+  verifySession(function()
+    collect(group,function(records)
+      -- The restore review covers every group, even an unchanged one.
+      if reviewed then
+        for cmd,bytes in pairs(reviewed) do
+          if not same(records[cmd],bytes) then return reject("Values changed. Review again.") end
         end
-        before=records
-        preflight(1)
-      end)
+      end
+      before=records
+      preflight(1)
     end)
   end)
+end
+local function benchHint()
+  if demo.active then return "Practice only. No radio or SD writes." end
+  return fc.direct and "MSP only. Props off. Keep ARM off." or "Remove props. Keep ARM off."
 end
 local function review()
   local job={}
@@ -358,6 +768,8 @@ local function review()
     for i=1,9 do basic[i]=ui.fields[i] end
     for i=10,#ui.fields do adv[i-9]=ui.fields[i] end
     err=add(1,ui.raw,basic) or add(8,ui.adv,adv)
+  elseif id==13 and ui.fields[5] then
+    err=add(13,ui.raw,{table.unpack(ui.fields,1,4)}) or add(16,ui.meter,{ui.fields[5]})
   else err=add(id,ui.raw,ui.fields) end
   if id==1 and not err then
     local pid,adv=ui.raw,ui.adv
@@ -371,22 +783,37 @@ local function review()
     return alert("Check edits",{err or "Nothing changed.","No settings were sent.",
       "Review the highlighted edits and retry."},listing)
   end
-  local msg={"Remove props. Keep ARM off."}
-  if id==6 then msg[#msg+1]="Video may cut out immediately." end
+  local msg={benchHint()}
+  if id==13 then
+    if fc.battery and job[1].id==13 then msg[#msg+1]="Cells and capacity: profile "..fc.battery end
+    if job[#job].id==16 then
+      msg[#msg+1]="VBAT Scale affects all profiles."
+      msg[#msg+1]="Check voltage with a meter."
+    end
+  end
+  if (id==11 or id==12) and pages.api>=47 then
+    msg[#msg+1]="Shared autopilot values affect hold modes."
+  end
+  if demo.active then
+    if id==3 then msg[#msg+1]="Demo does not recalculate gains." end
+  elseif id==14 then msg[#msg+1]="Verify link loss behavior before flight."
+  elseif id==15 then msg[#msg+1]="Verify all stick inputs before flight."
+  elseif id==11 or id==12 then msg[#msg+1]="Verify Rescue settings before flight." end
+  if id==6 and not demo.active then msg[#msg+1]="Video may cut out immediately." end
   if id==3 then
-    msg[#msg+1]="Sliders recalculate PID and filters."
+    if not demo.active then msg[#msg+1]="Sliders recalculate PID and filters." end
     msg[#msg+1]="Slider positions are not backed up."
-  elseif id==5 or id==6 or id==7 then
+  elseif id==5 or id==6 or id==7 or id>=11 then
     msg[#msg+1]="Backup covers tuning values only."
   end
   summary(ui.fields,msg)
-  dialog("Save "..pages[id].name.."?",msg,function() apply(job) end,"Save to FC",listing)
+  dialog("Save "..pages[id].name.."?",msg,function() apply(job) end,demo.active and "Save in Demo" or "Save to FC",listing)
 end
 local function restore(index)
   local records,err=backup.load(fc.uid,fc.version,fc.slot,index)
   if not records then return reject(err) end
   collect(group,function(current)
-    local job,msg={},{"Remove props. Keep ARM off.","FC  "..string.sub(fc.uid,17).."    /    "..fc.slot}
+    local job,msg={},{benchHint(),"FC  "..string.sub(fc.uid,17).."    /    "..fc.slot}
     for _,id in ipairs(group) do
       local p=pages[id]
       local raw=current[p.read]
@@ -395,6 +822,10 @@ local function restore(index)
       local saved=p.decode(old)
       local edit=remember(p.decode(raw))
       if not saved or #saved~=#edit then return reject("Incompatible backup") end
+      if id==2 and saved[1].value~=edit[1].value then
+        edit=p.switch(raw,edit,saved[1].value)
+        if not edit then return reject("Incompatible rate type") end
+      end
       for k,f in ipairs(edit) do
         local goal=saved[k]
         if goal.name~=f.name or (f.locked and f.value~=goal.value) then return reject("Different "..f.name) end
@@ -408,9 +839,11 @@ local function restore(index)
         summary(edit,msg)
       end
     end
-    if #job==0 then return dialog("Already matched",{"No changes needed.","The FC matches "..slotNames[index].."."},nil,nil,showSlots) end
-    msg[#msg+1]="Current tuning will become Previous."
-    dialog("Restore "..slotNames[index].."?",msg,function() apply(job,current) end,"Restore",showSlots)
+    afterRead(function()
+      if #job==0 then return dialog("Already matched",{"No changes needed.","The FC matches "..slotNames[index].."."},nil,nil,showSlots) end
+      msg[#msg+1]="Current tuning will become Previous."
+      dialog("Restore "..slotNames[index].."?",msg,function() apply(job,current) end,"Restore",showSlots)
+    end)
   end)
 end
 function fc.chooseSlot(i)
@@ -426,41 +859,87 @@ function fc.chooseSlot(i)
       return dialog(slotNames[i].." is empty",{hint},nil,nil,showSlots)
     end
     waitFor("Checking aircraft")
-    return checkUID(function() checkState(function() restore(i) end) end)
+    return verifySession(function() restore(i) end)
   end
   if i<3 or i>5 then return end
   local replace=state~="empty"
   local lines={"Aircraft  "..string.sub(fc.uid,17).."    /    "..fc.slot,
     "PIDs, rates, filters and advanced PID",
-    replace and "This replaces the selected SD backup." or "Save current FC settings to this slot.",
+    demo.active and (replace and "Replace this demo backup." or "Temporary backup for this demo.")
+      or replace and "This replaces the selected SD backup." or "Save current FC settings to this slot.",
     "Original and Previous stay unchanged."}
   dialog((replace and "Replace " or "Save to ")..slotNames[i].."?",lines,function()
     waitFor("Checking aircraft")
-    checkUID(function() checkState(function() snapshot(i,s.rev[i]) end) end)
+    verifySession(function() snapshot(i,s.rev[i]) end)
   end,replace and "Replace" or "Back up",showSlots)
 end
 function fc.open(slot)
   local i=menu[slot][3]
-  focus=slot
+  if slot<=10 then focus=slot else ui.more=slot end
   if i==0 then return view("status") end
   if fc.lock then
     return alert("Settings locked",{"A previous write could not be verified.",
       "Check the FC in Configurator.","Close this tool before trying again."})
   end
+  if not tele.safe then
+    if not fc.cold or fc.blocked or tele.state~="NO FM" or tele.seenFM then
+      if tele.state=="NO FM" and tele.seenFM then
+        return dialog("Flight mode expired",{"Settings locked. No request sent.",
+          "Check the FM sensor in Telemetry.",
+          "Wait for fresh disarmed data."})
+      end
+      return dialog(tele.state=="DISARMED" and "Checking flight mode" or "Aircraft offline",
+        {"Connect the aircraft to open "..title[slot]..".",
+        "Check receiver power and the CRSF link.",
+        "Status shows the connection details.",
+        "Hold ENT for themes and your logo."})
+    end
+    fc.attempted,fc.direct=true,{}
+  end
   ui.pageId=i
-  local function openReady()
+  local function openReady(statusData)
     if i==9 or i==10 then
+      ui.opening=nil
       ui.slots={restore=i==10}
       return showSlots()
     end
     local p=pages[i]
+    ui.opening=true
     waitFor("Reading "..p.name)
-    request(p.read,function(data)
+    preview(i)
+    local function loaded(data)
       local fields,err=p.decode(data)
       if not fields or #fields==0 then return reject(err or "Page unavailable") end
       local function ready()
-        ui.raw,ui.fields,ui.index,ui.first=data,remember(fields),1,1
-        listing()
+        afterRead(function()
+          local c=fc.cache
+          if c and c.uid==fc.uid and c.slot==fc.slot then
+            if not same(c[i],data) then c[i]=data end
+            if i==1 and not same(c[8],ui.adv) then c[8]=ui.adv end
+          end
+          ui.preview,ui.groups,ui.targets,ui.opening=nil,nil,nil,nil
+          ui.raw,ui.fields,ui.index,ui.first=data,remember(fields),1,1
+          listing()
+        end)
+      end
+      if i==6 then
+        if not knownBands(fields) then return readBands(fields,ready) end
+        local f=fields[1]
+        return request(137,function(row)
+          if same(row,f.rows[f.value]) then return ready() end
+          fc.cache.bands=nil
+          readBands(fields,ready,row)
+        end,nil,f.value)
+      end
+      if i==13 and data[6]==1 then
+        -- Optional ADC calibration only on Battery. An unsupported meter
+        -- never blocks the four independent battery profile settings.
+        fc.optional=56
+        return request(56,function(raw)
+          local extra=raw and pages[16].decode(raw)
+          if extra then ui.meter,fields[5]=raw,extra[1] end
+          ready()
+        end)
       end
       if i~=1 then return ready() end
       -- The FC keeps FF and D min in PID_ADVANCED, separate from P/I/D.
@@ -471,29 +950,153 @@ function fc.open(slot)
         for k=1,#extra do fields[#fields+1]=extra[k] end
         ready()
       end)
-    end)
+    end
+    -- The validated STATUS_EX already contains both active profiles.
+    if i==7 then return loaded(statusData) end
+    request(p.read,loaded)
   end
   if fc.ready then
+    fc.readOnly=openReady
     waitFor("Checking aircraft")
-    checkUID(function() checkState(openReady) end)
+    local c=fc.cache
+    ui.opening=c and c.verified and c.uid==fc.uid and c.slot==fc.slot
+    validateEntry(openReady,ui.opening)
   else identify(openReady) end
 end
-function fc.reset()
-  bus.reset()
+function fc.reset(keepReply)
+  bus.reset(keepReply)
+  ui.more=nil
+  fc.cache,fc.optional,fc.failsafe=nil,nil,nil
+  fc.singleReads=nil
+  fc.direct=nil
   if fc.writing then fc.uncertain,fc.lock=true,true end
   fc.ready,fc.pending,fc.next,fc.writing,fc.delay=false,nil,nil,nil,nil
-  fc.uid,fc.slot=nil,nil
+  fc.uid,fc.slot,fc.version,fc.battery=nil,nil,nil,nil
+  fc.pidCount,fc.rateCount,fc.batteryCount=nil,nil,nil
   backupText="--"
   home()
 end
+-- A demo session owns its draft, appearance and simulated backups. Clear
+-- its continuations before reconnecting the real transport on exit.
+function fc.launchDemo(a)
+  if demo.active or fc.writing or fc.lock or fc.uncertain or fc.inFlight then
+    return alert("Demo unavailable",{"Finish the current FC check first."})
+  end
+  local selected,mark=a.style,a.letter
+  fc.reset()
+  demo.start()
+  demo.style,demo.letter,demo.api=style,letter,pages.api
+  demo.linked=sensors.state~="NO LINK"
+  style,letter,palettes=selected,mark,{}
+  bus,backup=demo.bus,demo.backup
+  tele={state="DISARMED",safe=true,recent=true,hasFM=true,fm="AIR*",mode="AIR",
+    v=16.4,lq=99,rssi=-58,mw=100,amps=1.2,mah=47,alt=0,sats=14,speed=0}
+  fc.cold,fc.attempted,fc.linkSince=nil,nil,nil
+  ui.craftName,focus="Nova 5",1
+  identify(home)
+end
+function fc.stopDemo()
+  if not demo.active then return end
+  fc.writing=nil
+  fc.reset()
+  style,letter,pages.api,palettes=demo.style,demo.letter,demo.api,{}
+  demo.stop()
+  bus,backup,tele=radioBus,radioBackup,sensors
+  fc.cold,fc.attempted,fc.linkSince=true,nil,nil
+  fc.lock,fc.uncertain,fc.guard,fc.blocked,fc.inFlight=nil,nil,nil,nil,nil
+  ui.craftName,ui.held,focus=unnamed,nil,1
+end
+function fc.leaveDemo()
+  if not demo.active then return end
+  local fromDesign=ui.view=="design"
+  dialog("Exit Demo?",{"Nova 5   /   Virtual aircraft",
+    "Demo settings and backups will be cleared.",
+    "Your aircraft and SD backups stay unchanged."},fc.stopDemo,"Exit Demo",
+    fromDesign and function() ui.dialog=nil view("design") end or home)
+end
+-- Start one GET in the same frame as the input or preceding response.
+-- Never push a SET early or drain a second response in this frame.
+function fc.startRead()
+  if not fc.pending or fc.writing or fc.delay then return end
+  local failed,_,why=bus.tick(getTime())
+  if failed then return reject(why or "Unexpected reply") end
+  if fc.direct and (fc.pending==150 or fc.pending==230) then fc.direct.started=bus.sentAt() end
+end
+local function flightLock()
+  fc.cold=nil
+  if ui.view~="flight" then
+    fc.reset()
+    view("flight")
+  end
+end
 function fc.tick(now)
-  if tele.state=="NO LINK" or tele.state=="NO FM" or tele.state=="UNKNOWN" then
+  local state=tele.state
+  local d=fc.direct
+  if state=="NO LINK" then
+    fc.attempted,fc.linkSince=nil,nil
+    ui.craftName=unnamed
+    -- A lost radio link ends the session even on a quick battery swap.
+    -- Never treat a known flight, failsafe or uncertain write as bench use.
+    if fc.inFlight or fc.lock or fc.uncertain or fc.blocked or fc.writing then
+      return flightLock()
+    end
+    if not fc.cold or d or fc.ready or fc.pending or (ui.dialog and ui.dialog.fcCheck) then
+      fc.cold,focus=true,1
+      fc.reset()
+    end
+    return
+  end
+  if state=="ARMED" or state=="FAILSAFE" or state=="UNKNOWN" or fc.blocked then fc.inFlight=true
+  elseif tele.safe then fc.inFlight=nil end
+  if not d and (state=="NO FM" and not fc.ready or state=="UNKNOWN") then
     ui.craftName=unnamed
   end
-  if fc.blocked and now-fc.blocked>=250 then fc.blocked=nil end
-  if not tele.safe or fc.blocked then
-    if ui.view~="flight" then fc.reset() view("flight") end
-    return
+  if fc.blocked and now-fc.blocked>=250 then fc.blocked,fc.guard=nil,nil end
+  if fc.blocked or state=="ARMED" or state=="FAILSAFE" or state=="UNKNOWN" then
+    return flightLock()
+  end
+  if tele.extended and fc.version and pages.api==46 then return flightLock() end
+  if d then
+    if state~="NO FM" or tele.seenFM then return flightLock() end
+    if d.sending and not recent(now) then return reject("Flight status expired") end
+    if d.done then return end
+    if d.valid and ui.view~="busy" then
+      if now<d.checked then return reject("Clock changed") end
+      -- Even a poll waiting in the TX queue cannot extend the idle limit.
+      if now-d.checked>135 then
+        if not fc.reconnect() then reject("No fresh arm status") end
+        return
+      end
+      if not fc.pending and now-d.checked>=50 then
+        checkState(function()
+          local resume=d.after
+          d.poll,d.after=nil,nil
+          if resume then resume() end
+        end)
+        d.poll=true
+      end
+    end
+  elseif fc.cold then
+    -- The first home is local. Do not interrupt a logo/theme edit or a
+    -- local message when the aircraft connects in the background.
+    if state=="NO FM" and not tele.hasFM and not tele.seenFM and not fc.attempted
+        and not fc.ready and not fc.inFlight and not fc.lock and not fc.uncertain then
+      fc.linkSince=fc.linkSince or now
+      if ui.view=="home" and now-fc.linkSince>=50 then
+        fc.attempted,fc.direct=true,{}
+        identify(home)
+        return fc.startRead()
+      end
+      return
+    end
+    fc.linkSince=nil
+    if not tele.safe or ui.view~="home" then return end
+    fc.cold=nil
+    focus=1
+    identify(home)
+    return fc.startRead()
+  elseif not tele.safe then
+    return flightLock()
   end
   if ui.view=="flight" then
     focus=1
@@ -502,24 +1105,68 @@ function fc.tick(now)
       return alert("Interrupted write",{"FC settings may be partially changed.",
         "Check in Configurator before use.","Writes locked until this tool closes."})
     end
-    return identify(home)
+    identify(home)
+    return fc.startRead()
   end
-  if fc.writing and not tele.recent then return reject("Flight status expired") end
+  if not d and fc.writing and not tele.recent then return reject("Flight status expired") end
   if fc.delay then
     if now>=fc.delay then
       local done=fc.next
       fc.delay,fc.next=nil,nil
       done()
+      fc.startRead()
     end
     return
   end
-  local cmd,data,err=bus.tick(now)
+  local cmd,data,err,old,late=bus.tick(now)
+  if fc.recovering and late and (old==150 or old==230) then
+    if old==230 then
+      if late[1]~=12 or late[14]~=#late-14 then return reject("Invalid combined reply") end
+      if not matchesUID({table.unpack(late,2,13)}) then return end
+      late={table.unpack(late,15)}
+    end
+    if not pages.status(late) then return reject("Invalid flight status") end
+    local why=unsafe(late)
+    if why then
+      fc.blocked,fc.guard=now,why
+      return flightLock()
+    end
+  end
+  if d and (fc.pending==150 or fc.pending==230) and not d.started then d.started=bus.sentAt() end
+  -- Process any arriving ARM or FAILSAFE indication first, including late
+  -- replies. If still waiting, drain the old GET before the new UID check.
+  if not cmd and d and d.started and now-d.started>75 and (d.poll or fc.readOnly)
+      and not fc.recovering then
+    if not fc.reconnect() then reject("No fresh arm status") end
+    return
+  end
   if cmd then
     local cb=fc.next
-    -- A missing display name never substitutes for a required identity or safety check.
-    if (not data and cmd~=MSP_NAME) or cmd~=fc.pending or not cb then return reject(err or "Unexpected reply") end
-    fc.next,fc.pending=nil,nil
+    -- Only speculative page reads may fail independently. The live page,
+    -- identity checks, STATUS_EX and every write still require a reply.
+    local optional=cmd==fc.optional or cmd==MSP_NAME or cmd==137 or cmd==230 and err=="FC rejected"
+    if cmd==230 and not data then fc.singleReads=true end
+    fc.optional=nil
+    if not data and cmd==fc.pending and (err=="MSP timeout" or err=="Incomplete MSP reply")
+        and (cmd==150 or cmd==230 or cmd==160 or not fc.ready and
+          (cmd==1 or cmd==2 or cmd==3 or cmd==119))
+        and fc.reconnect() then return end
+    if not data and err=="FC rejected" and ui.pageId and ui.pageId>=11
+        and cmd==fc.pending and cmd==pages[ui.pageId].read and not fc.writing and ui.opening then
+      fc.next,fc.pending,ui.opening,ui.preview=nil,nil,nil,nil
+      if d then d.done=true end
+      return alert("Feature unavailable",{pages[ui.pageId].name.." not supported",
+        VERSION.."   /   MSP "..cmd,"No settings sent.","Check the FC firmware options."})
+    end
+    if (not data and not optional) or cmd~=fc.pending or not cb then return reject(err or "Unexpected reply") end
+    if d then d.sending=nil end
+    fc.next,fc.pending,fc.reply=nil,nil,cmd
     cb(data)
-    if fc.blocked then fc.reset() view("flight") end
+    fc.reply=nil
+    if d and ui.view=="dialog" and not ui.dialog.go and ui.dialog.back==home then
+      d.done=true
+    end
+    if fc.blocked then return flightLock() end
+    fc.startRead()
   end
 end

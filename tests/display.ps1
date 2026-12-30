@@ -80,6 +80,18 @@ if (Test-Path -LiteralPath "$PSScriptRoot/../ports/out/themes/names.txt") {
   Export-ThemeSheet
   Export-Display '../../ports/out/themes/12' 1 'vfin-custom.png'
 }
+$readmeFrames = @{
+  'offline' = 'offline-power-direct-quick'
+  'reconnect' = 'offline-power-direct-rechecking'
+  'status-api49' = 'offline-api49'
+  'pids-api49' = 'api49-page1'
+}
+foreach ($entry in $readmeFrames.GetEnumerator()) {
+  $source = "../../ports/out/t22/$($entry.Value)"
+  if (Test-Path -LiteralPath "$PSScriptRoot/out/$source.raw") {
+    Export-Display $source 1 "../../docs/screenshots/$($entry.Key).png"
+  }
+}
 foreach ($file in (Get-ChildItem -LiteralPath "$PSScriptRoot/out" -Filter 'acro-*.raw')) {
   Export-Display $file.BaseName 1 ($file.BaseName+'.png')
 }
@@ -99,7 +111,10 @@ function Export-Overview($Names, $Filename) {
   $canvas.Dispose()
 }
 Export-Overview @('orig','rates-edit','review-orig','flight') 'EssenTune-Overview.png'
-Export-Overview @('home','menu1') 'EssenTune-Home.png'
+Export-Overview @('theme1','t1-more') 'EssenTune-Home.png'
+if (Test-Path -LiteralPath "$PSScriptRoot/out/acro-t1-demo-exit.raw") {
+  Export-Overview @('t1-demo-home','t1-demo-more','t1-demo-battery','t1-demo-exit') 'EssenTune-Demo.png'
+}
 Export-Overview @('t11-m9','full-slots','replace','restore-previous') 'EssenTune-Backups.png'
 Export-Overview @('err-input','err-sd','err-timeout','err-write') 'EssenTune-Errors.png'
 if (Test-Path -LiteralPath "$PSScriptRoot/out/acro-t12-full-slots.raw") {

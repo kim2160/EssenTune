@@ -92,7 +92,7 @@ def main():
                   "scope":"No physical RF, flight controller or persistent hardware flash tested",
                   "boards":{k:dict(size=SIZES[k],themes=sorted(result[k]),widget=True,
                             keys=True,touch=k!="pa01",identical_frames=len(COMMON)*len(result[k]),
-                            release_native_crsf=True, editable_fields=98, restore_slots=5,
+                            release_native_crsf=True, editable_fields=137, osd_anchors=18, restore_slots=5,
                             tool_sha256=sha256(tool).hexdigest()) for k in args.models}}
         (DIST/"EssenTune-test-results.json").write_text(json.dumps(report,indent=2)+"\n",encoding="utf8")
 

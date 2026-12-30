@@ -177,7 +177,7 @@ local function homeHeader() return "CRAFT_NAME","3.8 V","98%","DISARMED","DEMO",
 -- reading order of each grid. No on-screen touch controls are required.
 local names={"Status","Profiles","Rates","Tuning","VTX","OSD","PIDs","Filters","Back up","Restore"}
 local marks={"gauge","profiles","rates","tuning","vtx","osd","pid","filter"}
-local homeName,homeVolts,homeQuality,homeState,homeTag,homeBackup
+local homeName,homeVolts,homeQuality,homeState,homeTag,homeBackup,homeHint
 local function icon(i,x,y,c,t)
   if i==1 then gauge(x+12,y+13,10,t) else glyph(marks[i],x,y,c,t) end
 end
@@ -217,10 +217,13 @@ local function frame()
 end
 local function footer()
   box(8,198,304,1,edge)
-  label(9,203,"SD BACKUPS",sub,tiny)
-  label(9,216,homeBackup,fg,bold)
+  if homeHint then desk.pager(false,homeBackup,fg,sub,accent)
+  else
+    label(9,203,"SD BACKUPS",sub,tiny)
+    label(9,216,homeBackup,fg,bold)
+  end
   for i=9,10 do
-    local x=108+(i-9)*104
+    local x=(homeHint and 8 or 108)+(i-9)*104
     local hot=focus==i
     local c=hot and accent or card
     local ink=hot and on or i==9 and accent or fg
@@ -567,7 +570,7 @@ render[14]=function()
 end
 local function homeScreen()
   pick()
-  homeName,homeVolts,homeQuality,homeState,homeTag,homeBackup=homeHeader()
+  homeName,homeVolts,homeQuality,homeState,homeTag,homeBackup,homeHint=homeHeader()
   lcd.clear(rgb(bg))
   render[style]()
   footer()

@@ -19,9 +19,14 @@ RADIOS = {
 }
 SECTIONS = {
     "기본 화면": {"home": "홈", "status": "기체 상태", "armed": "ARMED · 비행 정보", "design": "테마와 로고"},
-    "PID 편집": {"pid-clean": "PID · 처음 읽은 값", "edit": "PID · 값 변경", "pid": "PID · Orig 비교",
-                 "review": "저장 전 확인", "pid-2": "PID · Control", "pid-3": "PID · TPA"},
-    "기체 설정": {"profile": "프로필", "rate": "회전 속도", "rate-2": "스로틀", "tuning": "튜닝 · 게인",
+    "추가 설정": {"more": "두 번째 홈", "rescue": "GPS Rescue · 복귀", "rescue-2": "GPS Rescue · 접근",
+                "rescue-3": "GPS Rescue · 스로틀", "rescue-4": "GPS Rescue · 안전 설정",
+                "gps-pids": "GPS PIDs · 스로틀", "gps-pids-2": "GPS PIDs · 속도와 요",
+                "battery": "배터리", "failsafe": "Failsafe · 신호 손실", "failsafe-2": "Failsafe · 착륙",
+                "receiver": "수신기 · 스틱", "receiver-2": "수신기 · 스무딩"},
+    "PID 편집": {"pid-clean": "PID · 처음 읽은 값", "edit": "PID · 값 변경", "pid": "PID · Return Orig",
+                 "review": "Change Review · 저장 전 확인", "pid-2": "PID · Control", "pid-3": "PID · TPA"},
+    "기체 설정": {"profile": "프로필", "rate": "회전 속도", "rate-2": "스로틀", "rate-3": "Rate 방식", "tuning": "튜닝 · 게인",
                 "tuning-2": "튜닝 · 밸런스", "tuning-3": "튜닝 · 필터", "vtx": "영상 송신기"},
     "필터": {"filter": "자이로 LPF", "filter-2": "D-term LPF", "filter-3": "동적 필터",
            "filter-4": "노치", "filter-5": "동적 노치", "filter-6": "RPM 필터"},
@@ -229,9 +234,7 @@ footer b{color:var(--ink)}
 <nav id="quick" aria-label="주요 화면 바로가기"></nav>
 </section>
 <aside><div class="heading"><h2>테마</h2>
-<div class="actions"><button id="before" class="arrow" aria-label="이전 테마">‹</button>
-<span id="themeID" class="count"></span>
-<button id="after" class="arrow" aria-label="다음 테마">›</button></div></div>
+<span id="themeID" class="count"></span></div>
 <div id="themes" role="group" aria-label="테마 선택"></div>
 <div class="legend"><p><kbd>←</kbd> <kbd>→</kbd> 화면 이동 &nbsp; <kbd>[</kbd> <kbd>]</kbd> 테마 변경</p>
 <p>화면 선택 목록에서 설정, 복구, 오류 상황까지 확인할 수 있습니다.</p></div>
@@ -249,7 +252,7 @@ $("bundle").remove();
 const labels=Object.assign({},...Object.values(sections)), screens=Object.keys(labels);
 const pad=n=>String(n).padStart(2,"0");
 const quick={home:"홈",pid:"PID",edit:"값 변경",review:"저장 확인",slots:"백업",restore:"복구",armed:"ARMED",error:"오류",design:"외관"};
-let model=0, theme=11, stem="home", mode="fit";
+let model=0, theme=0, stem="home", mode="fit";
 function add(parent,tag,text=""){
   const item=document.createElement(tag);
   item.textContent=text;
@@ -318,8 +321,6 @@ function rotate(k){theme=(theme+k+themes.length)%themes.length;render()}
 $("screen").onchange=e=>{stem=e.target.value;render()};
 $("prev").onclick=()=>shift(-1);
 $("next").onclick=()=>shift(1);
-$("before").onclick=()=>rotate(-1);
-$("after").onclick=()=>rotate(1);
 for(const m of ["native","compare"]) $(m).onclick=()=>{mode=mode===m?"fit":m;render()};
 document.addEventListener("keydown",e=>{
   if(e.altKey||e.ctrlKey||e.metaKey||e.target.tagName==="SELECT")return;

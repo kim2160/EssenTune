@@ -9,9 +9,10 @@ do
   }
   local modes={ACRO=true,AIR=true,STAB=true,HOR=true,MANU=true,RTH=true,
     ANGL=true,PASS=true,ALTH=true,POSH=true,CHIR=true}
-  local refs,last,stable,lastScan
+  local refs,last,stable,lastScan,linked
   function tele.discover()
     refs,last,stable,lastScan={},{},nil,getTime()
+    tele.hasFM=false
     for _,k in pairs(keys) do tele[k[1]]=nil end
     if not model.getSensor or not getSourceValue then return end
     for i=0,(MAX_SENSORS or 60)-1 do
@@ -24,13 +25,16 @@ do
         end
       end
     end
+    tele.hasFM=refs.fm~=nil
   end
   function tele.update(now)
-    if now<lastScan or (not refs.fm and now-lastScan>300) then tele.discover() end
     local link=getRSSI and getRSSI()>0
+    if now<lastScan or (not refs.fm and (now-lastScan>300 or (link and not linked))) then tele.discover() end
+    linked=link
     for k,id in pairs(refs) do
       local v,valid,fresh
       if link then v,valid,fresh=getSourceValue(id) end
+      if k=="fm" and type(v)=="string" and v~="" then tele.seenFM=true end
       if not valid or type(v)~=(k=="fm" and "string" or "number") then
         last[k]=nil
       elseif fresh then last[k]=now end
@@ -38,10 +42,13 @@ do
       if age and age>=0 and age<=(k=="fm" and 135 or 180) then tele[k]=v else tele[k]=nil end
     end
     local f=tele.fm or ""
-    local m,mark=string.match(f,"^([A-Z]+)([*]?)$")
+    -- Since API 1.47 CRSF also marks disarmed modes with ! (arming
+    -- disabled) or ? (GPS Rescue unavailable). STATUS_EX remains mandatory.
+    local m,mark=string.match(f,"^([A-Z]+)([*!?]?)$")
+    tele.extended=mark=="!" or mark=="?"
     local state="NO FM"
     if not link or tele.lq==0 then state="NO LINK"
-    elseif f=="!FS!" or f=="!FS!*" then state="FAILSAFE"
+    elseif string.match(f,"^!FS![*!?]?$") then state="FAILSAFE"
     elseif m and (modes[m] or (m=="WAIT" and mark=="*")) then
       state=mark=="" and "ARMED" or "DISARMED"
     elseif f~="" then state="UNKNOWN" end

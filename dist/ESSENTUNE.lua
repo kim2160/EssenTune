@@ -1,12 +1,13 @@
 -- toolName = TNS|EssenTune|TNE
 -- SPDX-License-Identifier: GPL-3.0-only
 -- EssenTune by kim2160. Independent color UI based on the Betaflight
--- TX Lua Scripts 1.8.0 project and Betaflight 4.5.1. See NOTICE.md.
+-- TX Lua Scripts 1.8.0 project and Betaflight. See NOTICE.md.
 -- https://github.com/kim2160/EssenTune
+local VERSION = "V1.2 Beta"  -- EssenTune display version. Independent of the FC firmware.
 local LOGO = "ACRO"  -- Default only. Choose any four A-Z letters in Appearance.
-local THEME = 11     -- Pick 1 to 14. Use PAGE or tap the logo to cycle.
+local THEME = 1      -- Pulse. Hold ENT or tap the craft name for Appearance.
 
--- EdgeTX color radios / CRSF - Betaflight 4.5.x. Remove props for setup.
+-- EdgeTX color radios / CRSF - Betaflight MSP API 1.46-1.49. Props off.
 -- Flight view is passive. Standalone tools pause Lua mixer/function scripts.
 -- 01 Pulse  02 Swiss  03 Apex  04 Orbit  05 Terrain
 -- 06 Blueprint  07 Sorbet  08 Alloy  09 Dusk  10 Black Dial
@@ -78,7 +79,10 @@ local menu={
   {"Rates","rates",2},   {"Tuning","tuning",3},
   {"VTX","vtx",6},       {"OSD","osd",5},
   {"PIDs","pid",1},      {"Filters","filter",4},
-  {"Back up","copy",9},  {"Restore","restore",10}
+  {"Back up","copy",9},  {"Restore","restore",10},
+  {"GPS Rescue","Return path",11}, {"GPS PIDs","Rescue gains",12},
+  {"Battery","Cells and capacity",13}, {"Failsafe","Signal loss",14},
+  {"Receiver","Sticks and smoothing",15}
 }
 local title,icons={},{}
 for i,entry in ipairs(menu) do title[i],icons[i]=entry[1],entry[2] end
@@ -214,9 +218,10 @@ do
   }
   local modes={ACRO=true,AIR=true,STAB=true,HOR=true,MANU=true,RTH=true,
     ANGL=true,PASS=true,ALTH=true,POSH=true,CHIR=true}
-  local refs,last,stable,lastScan
+  local refs,last,stable,lastScan,linked
   function tele.discover()
     refs,last,stable,lastScan={},{},nil,getTime()
+    tele.hasFM=false
     for _,k in pairs(keys) do tele[k[1]]=nil end
     if not model.getSensor or not getSourceValue then return end
     for i=0,(MAX_SENSORS or 60)-1 do
@@ -229,13 +234,16 @@ do
         end
       end
     end
+    tele.hasFM=refs.fm~=nil
   end
   function tele.update(now)
-    if now<lastScan or (not refs.fm and now-lastScan>300) then tele.discover() end
     local link=getRSSI and getRSSI()>0
+    if now<lastScan or (not refs.fm and (now-lastScan>300 or (link and not linked))) then tele.discover() end
+    linked=link
     for k,id in pairs(refs) do
       local v,valid,fresh
       if link then v,valid,fresh=getSourceValue(id) end
+      if k=="fm" and type(v)=="string" and v~="" then tele.seenFM=true end
       if not valid or type(v)~=(k=="fm" and "string" or "number") then
         last[k]=nil
       elseif fresh then last[k]=now end
@@ -243,10 +251,13 @@ do
       if age and age>=0 and age<=(k=="fm" and 135 or 180) then tele[k]=v else tele[k]=nil end
     end
     local f=tele.fm or ""
-    local m,mark=string.match(f,"^([A-Z]+)([*]?)$")
+    -- Since API 1.47 CRSF also marks disarmed modes with ! (arming
+    -- disabled) or ? (GPS Rescue unavailable). STATUS_EX remains mandatory.
+    local m,mark=string.match(f,"^([A-Z]+)([*!?]?)$")
+    tele.extended=mark=="!" or mark=="?"
     local state="NO FM"
     if not link or tele.lq==0 then state="NO LINK"
-    elseif f=="!FS!" or f=="!FS!*" then state="FAILSAFE"
+    elseif string.match(f,"^!FS![*!?]?$") then state="FAILSAFE"
     elseif m and (modes[m] or (m=="WAIT" and mark=="*")) then
       state=mark=="" and "ARMED" or "DISARMED"
     elseif f~="" then state="UNKNOWN" end
@@ -263,19 +274,39 @@ local bus = {}
 do
   local FC, RADIO = 0xC8, 0xEA
   local REQ, RESP, WRITE = 0x7A, 0x7B, 0x7C
-  local seq, pending = 0, nil
+  local seq, pending, draining = 0, nil, nil
 
   function bus.busy() return pending ~= nil end
-  function bus.reset() pending = nil end
+  function bus.sentAt() return pending and pending.sentAt end
+  function bus.reset(keepReply)
+    -- Leaving a page cannot cancel a read already on the wire. Finish
+    -- consuming just that reply before the next request. No callbacks.
+    if not keepReply then draining=nil
+    elseif pending and pending.kind==REQ and pending.sentAt then draining=pending end
+    pending=nil
+  end
 
   local function byte(n)
     return type(n) == "number" and n >= 0 and n <= 255 and n % 1 == 0
   end
 
   -- nil means a read. An empty table is a write with zero data (EEPROM).
-  function bus.send(cmd, payload)
+  -- MSP_VTXTABLE_BAND is a read with one index byte, never a SET.
+  function bus.send(cmd, payload, band)
     if pending or not byte(cmd) or (payload ~= nil and type(payload) ~= "table") then
       return false
+    end
+    if cmd==230 then
+      -- MSP_MULTIPLE_MSP is confined to this pair of read-only commands.
+      -- The two input bytes are GET arguments, never an MSP write.
+      if payload or band~=nil then return false end
+      pending={cmd=230,kind=REQ,body={2,230,160,150,bit32.bxor(2,230,160,150)},pos=1}
+      return true
+    end
+    if cmd==137 or band~=nil then
+      if cmd~=137 or payload or not byte(band) or band<1 or band>8 then return false end
+      pending={cmd=cmd,kind=REQ,body={1,cmd,band,bit32.bxor(1,cmd,band)},pos=1}
+      return true
     end
     local n = payload and #payload or 0
     if n > 192 then return false end -- BF 4.5.1 MSP_TLM_INBUF_SIZE
@@ -295,53 +326,49 @@ do
     return true
   end
 
-  local function finish(data, err)
-    local cmd = pending.cmd
-    pending = nil
-    return cmd, data, err
+  local function finish(p, data, err)
+    return p.cmd, data, err
   end
 
   -- EdgeTX verifies and strips the outer CRC. BF's MSPv1 responses have
   -- no inner XOR. Count the declared bytes only, ignoring final padding.
   local function receive(p, d, now)
     local h = d[3]
-    if not byte(h) or #d > 60 then return finish(nil, "MSP frame") end
+    if not byte(h) or #d > 60 then return finish(p, nil, "MSP frame") end
     if bit32.band(h, 0x60) ~= 0x20 then return end
     local i, s = 4, h % 16
     if bit32.btest(h, 0x10) then
-      if not byte(d[4]) or not byte(d[5]) then return finish(nil, "MSP header") end
+      if not byte(d[4]) or not byte(d[5]) then return finish(p, nil, "MSP header") end
       if d[5] ~= p.cmd then return end
-      if p.rx then return finish(nil, "MSP restart") end
+      if p.rx then return finish(p, nil, "MSP restart") end
       p.rx, p.size, i = {}, d[4], 6
       if p.size == 255 then -- MSPv1 jumbo reply
-        if not byte(d[6]) or not byte(d[7]) then return finish(nil, "MSP length") end
+        if not byte(d[6]) or not byte(d[7]) then return finish(p, nil, "MSP length") end
         p.size, i = d[6] + 256*d[7], 8
-        if p.size < 255 or p.size > 320 then return finish(nil, "MSP length") end
+        if p.size < 255 or p.size > 320 then return finish(p, nil, "MSP length") end
       end
     elseif not p.rx then
       return -- continuation of an old reply
     elseif s ~= p.nextSeq then
-      return finish(nil, "MSP sequence")
+      return finish(p, nil, "MSP sequence")
     end
-    if h >= 128 then return finish(nil, "FC rejected") end
-    if i > #d and #p.rx < p.size then return finish(nil, "MSP short") end
+    if h >= 128 then return finish(p, nil, "FC rejected") end
+    if i > #d and #p.rx < p.size then return finish(p, nil, "MSP short") end
     for j = i, math.min(#d, i + p.size - #p.rx - 1) do
-      if not byte(d[j]) then return finish(nil, "MSP byte") end
+      if not byte(d[j]) then return finish(p, nil, "MSP byte") end
       p.rx[#p.rx+1] = d[j]
     end
-    if #p.rx == p.size then return finish(p.rx) end
+    if #p.rx == p.size then return finish(p, p.rx) end
     p.nextSeq, p.last = (s+1) % 16, now
   end
 
-  function bus.tick(now)
-    local p = pending
-    if not p then return end
+  local function tick(p, now)
     if not crossfireTelemetryPush or not crossfireTelemetryPop then
-      return finish(nil, "No CRSF")
+      return finish(p, nil, "No CRSF")
     end
     p.last = p.last or now
     if now - p.last >= 200 or now < p.last then
-      return finish(nil, p.rx and "Incomplete MSP reply" or "MSP timeout")
+      return finish(p, nil, p.rx and "Incomplete MSP reply" or "MSP timeout")
     end
 
     -- Drain stale responses before starting, then wait until the whole
@@ -363,18 +390,31 @@ do
     local stop = math.min(p.pos + 6, #p.body)
     for i = p.pos, stop do frame[#frame+1] = p.body[i] end
     local queued = crossfireTelemetryPush(p.kind, frame)
-    if queued == nil then return finish(nil, "No CRSF") end
+    if queued == nil then return finish(p, nil, "No CRSF") end
     if queued then
       seq, p.pos, p.last = (seq+1) % 16, stop+1, now
-      if stop == #p.body then p.body = nil end
+      if stop == #p.body then p.body, p.sentAt = nil, now end
     end
+  end
+  function bus.tick(now)
+    if draining then
+      local old,data=tick(draining,now)
+      if old then draining=nil end
+      -- Never deliver this as the pending response. A late status may
+      -- still veto a reconnect, but can never establish disarm.
+      return nil,nil,nil,old,data
+    end
+    if not pending then return end
+    local cmd,data,err = tick(pending,now)
+    if cmd then pending=nil end
+    return cmd,data,err
   end
 end
 
--- Betaflight 4.5 / MSP API 1.46 only. Offsets below are one-based.
--- Wire format: betaflight/4.5.1 src/main/msp/msp.c. Exposed controls are
+-- Betaflight MSP API 1.46-1.49, one-based offsets in src/main/msp/msp.c.
+-- Compare tags 4.5.1, 2025.12.5, 2026.6.2 and 2026.12.2. Controls are
 -- a subset of betaflight-tx-lua-scripts/1.8.0 src/SCRIPTS/BF/PAGES.
-local pages = {}
+local pages = {api=46}
 do
   local floor = math.floor
   local axes = {"Roll", "Pitch", "Yaw"}
@@ -388,6 +428,43 @@ do
     return true
   end
   local function u16(r,i) return r[i]+256*r[i+1] end
+
+  -- A session selects its formats only after a matching API, variant and
+  -- FC version. Never select by payload length or interpolate newer versions.
+  local families={[46]={4,5},[47]={25,12},[48]={26,6},[49]={26,12}}
+  function pages.supported(api)
+    return bytes(api,3) and api[1]==0 and api[2]==1 and families[api[3]]~=nil
+  end
+  function pages.firmware(minor,r)
+    local pair=families[minor]
+    if not pair or not bytes(r) or #r<3 or r[1]~=pair[1] or r[2]~=pair[2] then return end
+    if minor==46 then
+      if #r==3 then return "4.5."..r[3] end
+      return
+    end
+    -- MSP over CRSF gets the full length-prefixed CalVer string. The
+    -- 3-byte compatibility response for legacy VTX ports is not used here.
+    local version=(2000+r[1]).."."..r[2].."."..r[3]
+    if r[4]==#version and #r==4+#version and string.char(table.unpack(r,5))==version then
+      return version
+    end
+  end
+
+  -- STATUS_EX has 0..15 extension bytes *before* the version-specific
+  -- suffix. Validate profile counts once for both arm checks and the UI.
+  function pages.status(r)
+    if not bytes(r) or #r<24 or r[16]>15 then return end
+    local base=24+r[16]
+    if #r~=base+(pages.api>=48 and 3 or pages.api==47 and 1 or 0) then return end
+    local rates=pages.api>=47 and r[base+1] or 4
+    if r[14]<1 or r[14]>4 or r[11]>=r[14] or rates<1 or rates>6 or r[15]>=rates then return end
+    local battery,count
+    if pages.api>=48 then
+      count,battery=r[base+2],r[base+3]+1
+      if count<1 or count>3 or battery>count then return end
+    end
+    return "P"..(r[11]+1).."R"..(r[15]+1),battery,rates,count
+  end
 
   -- Derive offsets, limits and locks again from the original FC reply on save.
   -- For symmetric SET commands, patch a copy so untouched bytes survive.
@@ -435,37 +512,55 @@ do
     return p
   end
 
+  -- API 1.47 moved the dynamic D ceiling from PID to PID_ADVANCED.
+  -- Both payloads kept their lengths, but the direction of the check changed.
+  local function modernD() return pages.api>=47 end
   pages[1]=page("PIDs",112,202,15,function(r,add)
     for i,axis in ipairs(axes) do
       add(axis.." P",3*i-2,0,250)
       add(axis.." I",3*i-1,0,250)
-      add(axis.." D max",3*i,0,250)
+      add(axis..(modernD() and " D" or " D max"),3*i,0,250)
     end
     -- LEVEL and MAG are part of the payload but not editable here.
+  end,function(out)
+    if pages.api==49 then
+      -- Even an unrelated edit sends all five triplets. RC adjustments
+      -- can leave LEVEL.D below the MSP setter's minimum of 10.
+      if out[10]>200 or out[11]>100 or out[12]<10 or out[12]>200 then
+        return nil,"Check Angle / Horizon gains"
+      end
+      for i=1,15 do
+        if out[i]>250 then return nil,"Check PID gains" end
+      end
+    end
+    return out
   end)
   pages[1].checkD=function(pid,advanced)
-    if not bytes(pid,15) or not bytes(advanced,61) then return nil,"Check PID and D min" end
+    if not bytes(pid,15) or not bytes(advanced,61) then return nil,"Check PID and D limits" end
     for i,axis in ipairs(axes) do
-      if advanced[39+i]>pid[3*i] then return nil,axis.." D min exceeds D max" end
+      local base,extra=pid[3*i],advanced[39+i]
+      if modernD() then
+        if extra~=0 and extra<base then return nil,axis.." D max below D" end
+      elseif extra>base then return nil,axis.." D min exceeds D max" end
     end
     return true
   end
 
-  -- Rates type is fixed. Changing it would also require changing all nine
-  -- rate coefficients and their units. A scale of 0.1 means 10 deg/s per byte.
+  -- A scale of 0.1 means 10 deg/s per byte.
   local rates={[0]="Betaflight","RaceFlight","KISS","Actual","Quick"}
-  pages[2]=page("Rates",111,204,23,function(r,add)
+  local center,expo={1,13,12},{2,14,11}
+  local function ratesSize() return pages.api>=47 and 24 or 23 end
+  pages[2]=page("Rates",111,204,nil,function(r,add)
+    if #r~=ratesSize() then return "Invalid rates reply" end
     local t=r[23]
     if not rates[t] then return "Unknown rate type" end
     local rf,actual,quick=t==1,t==3,t==4
-    local center={1,13,12}
-    local expo={2,14,11}
     local speed=actual or rf
     local maximum=actual or quick
-    add("Rate type",23,0,4,{locked=true,choices=rates})
+    add("Rate type",23,0,4,{choices=rates})
     for i,axis in ipairs(axes) do
       add(axis..(actual and " center" or rf and " rate" or " RC rate"),
-          center[i],t==0 and 0 or 1,speed and 200 or 255,
+          center[i],t==0 and #r==23 and 0 or 1,speed and 200 or 255,
           {scale=speed and 0.1 or 100,unit=speed and "deg/s" or nil})
       add(axis..(maximum and " max" or rf and " Acro+" or t==2 and " rate" or " super"),
           2+i,0,maximum and 200 or t==2 and 99 or 100,
@@ -476,7 +571,68 @@ do
     add("Throttle expo",8,0,100,{scale=100})
     add("Throttle limit",15,0,2,{choices={[0]="Off","Scale","Clip"}})
     add("Limit percent",16,25,100,{unit="%"})
+    if #r==24 then add("Throttle hover",24,0,100,{scale=100}) end
+  end,function(out)
+    if pages.api==49 then
+      -- Rate limits are unscaled degrees/second, including in 1.49.
+      for i=1,3 do
+        local limit=u16(out,15+2*i)
+        if limit<200 or limit>1998 then return nil,"Check "..axes[i].." rate limit" end
+        if out[center[i]]<1 or out[expo[i]]>100 then return nil,"Check "..axes[i].." rates" end
+      end
+      if out[7]>100 or out[8]>100 or out[16]<25 or out[16]>100 or out[24]>100 then
+        return nil,"Check throttle values"
+      end
+    end
+    return out
   end)
+
+  do
+    -- TX Lua 1.8.0 RATETABLES defaults converted to MSP bytes for one
+    -- axis (center, rate, expo). The FC factory defaults can differ.
+    local defaults={[0]={100,70,0},{37,80,50},{100,70,0},{20,67,54},{100,67,0}}
+    local p=pages[2]
+    local encode=p.encode
+    local function setType(out,t,restore)
+      local d=defaults[t]
+      out[23]=t
+      for i=1,3 do
+        out[center[i]]=restore and restore[center[i]] or d[1]
+        out[2+i]=restore and restore[2+i] or d[2]
+        out[expo[i]]=restore and restore[expo[i]] or d[3]
+      end
+    end
+
+    function p.encode(r,edits)
+      if not bytes(r,ratesSize()) or not rates[r[23]] then return nil,"Invalid rates reply" end
+      local f=type(edits)=="table" and edits[1]
+      local t=type(f)=="table" and f.value
+      if not uint(t,4) then return nil,"Unknown rate type" end
+      if t==r[23] and not f.switchedTo then return encode(r,edits) end
+      if t~=f.switchedTo or t==r[23] then return nil,"Confirm rate type change" end
+      -- Validate edits against the destination limits, including when
+      -- the old coefficients would be out of range in the new format.
+      local basis={}
+      for i=1,#r do basis[i]=r[i] end
+      setType(basis,t)
+      return encode(basis,edits)
+    end
+
+    -- Called only after confirmation. Never mutate the FC reply or draft.
+    function p.switch(r,edits,t)
+      if not uint(t,4) then return nil,"Unknown rate type" end
+      local draft,err=p.encode(r,edits)
+      if not draft then return nil,err end
+      if draft[23]~=t then setType(draft,t,t==r[23] and r) end
+      local original,fields=p.decode(r),p.decode(draft)
+      for i,f in ipairs(fields) do
+        f.start=original[i].value
+        if t~=r[23] and i>=2 and i<=10 then f.startField=original[i] end
+      end
+      if t~=r[23] then fields[1].switchedTo=t end
+      return fields
+    end
+  end
 
   -- Writing 141 recalculates all enabled groups. The caller must validate
   -- the current slider state (145) before committing to avoid losing manual edits.
@@ -484,17 +640,30 @@ do
     if r[1]>2 or r[18]>1 or r[36]>1 then return "Unknown slider mode" end
     add("PID tuning",1,0,2,{choices={[0]="Off","RP","RPY"}})
     local labels={"Master","Pitch / Roll D","I gain","D gain","P and I gain",
-                  "D max","Feedforward","Pitch / Roll PI + FF"}
+                  modernD() and "D max gain" or "D max","Feedforward","Pitch / Roll PI + FF"}
     for i,label in ipairs(labels) do add(label,i+1,0,200,{scale=100,step=5}) end
     add("Gyro tuning",36,0,1,{choices=toggle})
     add("Gyro multiplier",37,10,200,{scale=100,step=5})
     add("D-term tuning",18,0,1,{choices=toggle})
     add("D-term multiplier",19,10,200,{scale=100,step=5})
+  end,function(out)
+    if pages.api==49 then
+      -- SET also reads the existing four filter frequencies in each
+      -- group before deciding which sliders should recalculate them.
+      for _,start in ipairs({19,37}) do
+        if out[start]<10 or out[start]>200 then return nil,"Check filter multiplier" end
+        for pos=start+1,start+7,2 do
+          if u16(out,pos)>1000 then return nil,"Check tuning frequencies" end
+        end
+      end
+    end
+    return out
   end)
   pages[3].validate=145
 
   local filterType={[0]="PT1","Biquad","PT2","PT3"}
-  pages[4]=page("Filters",92,93,49,function(r,add)
+  pages[4]=page("Filters",92,93,nil,function(r,add)
+    if #r~=(pages.api>=48 and 56 or 49) then return "Invalid filter reply" end
     local function hz(label,pos,hi,lo)
       add(label,pos,lo or 0,hi or 1000,{word=true,unit="Hz"})
     end
@@ -507,7 +676,7 @@ do
     lpf("D-term LPF 1",2,18)
     lpf("D-term LPF 2",27,29)
     hz("Yaw lowpass",4,500)
-    -- API 1.46 always carries these four words, including when disabled.
+    -- All supported APIs carry these four words, including when disabled.
     -- Keep their positions stable across SET, readback and old SD snapshots.
     hz("Gyro dynamic min",30)
     hz("Gyro dynamic max",32)
@@ -520,16 +689,35 @@ do
     hz("D-term notch",10)
     hz("D-term cutoff",12)
     if u16(r,40)>0 then
-      add("Dyn notch count",49,0,5)
+      add("Dyn notch count",49,0,pages.api>=47 and 7 or 5)
       add("Dyn notch Q",40,1,1000,{word=true})
-      hz("Dyn notch min",42,250,60)
+      hz("Dyn notch min",42,250,20)
       hz("Dyn notch max",46,1000,200)
     end
     if r[45]>0 then
       add("RPM harmonics",44,0,3)
-      add("RPM minimum",45,50,200,{unit="Hz"})
+      add("RPM minimum",45,30,200,{unit="Hz"})
     end
   end,function(out)
+    -- API 1.48 appends RPM fade range, Q and three weights. Preserve the
+    -- entire extension. The FC checks it only after applying earlier fields.
+    if #out==56 then
+      local fade,q=u16(out,50),u16(out,52)
+      local rpm=out[45]~=0 or out[44]~=0 or fade+q+out[54]+out[55]+out[56]~=0
+      if rpm and (fade>1000 or q<250 or q>3000 or out[54]>100 or out[55]>100 or out[56]>100) then
+        return nil,"Check RPM filter settings"
+      end
+      if pages.api==49 then
+        if rpm and (out[44]>3 or out[45]<30 or out[45]>200) then return nil,"Check RPM filter settings" end
+        local notch,lo,hi=u16(out,40),u16(out,42),u16(out,46)
+        if notch+lo+hi+out[49]~=0 and (notch<1 or notch>1000 or lo<20 or lo>250
+            or hi<200 or hi>1000 or out[49]>7) then return nil,"Check dynamic notch" end
+        if u16(out,4)>500 or out[48]>10 then return nil,"Check yaw LPF / D expo" end
+        for _,pos in ipairs({2,10,12,27,30,32,34,36}) do
+          if u16(out,pos)>1000 then return nil,"Check filter frequencies" end
+        end
+      end
+    end
     for _,pos in ipairs({6,10,14}) do
       local center,cutoff=u16(out,pos),u16(out,pos+2)
       if center>0 and cutoff>=center then return nil,"Cutoff must be below notch" end
@@ -540,7 +728,7 @@ do
     return out
   end)
 
-  -- SD OSD profile visibility. Keep the existing position and type bits.
+  -- SD OSD visibility and anchor. The low 11 bits encode the coordinates.
   -- MSP_SET_OSD_CONFIG updates just one element, addressed from zero.
   local osdItems={{1,"Battery"},{22,"Cell voltage"},{46,"Link quality"},
     {55,"RSSI dBm"},{7,"Flight mode"},{8,"Craft name"},{5,"Timer 1"},
@@ -548,6 +736,10 @@ do
     {12,"mAh used"},{2,"Crosshairs"},{3,"Horizon"},{20,"PID / rate"},
     {14,"GPS satellites"},{15,"Altitude"},{31,"Home distance"}}
   local visible={[0]="Off","P1","P2","P1 + P2","P3","P1 + P3","P2 + P3","All"}
+  function pages.osdProfiles(r)
+    local p=#r-(pages.api>=47 and 8 or 6)
+    return r[p],r[p+1]
+  end
   pages[5]=page("OSD",84,85,nil,function(r,add)
     if #r<10 or r[1]%2==0 or r[2]>2 then return "SD OSD unavailable" end
     local stats=11+2*r[8]
@@ -556,22 +748,45 @@ do
     if not r[timers] then return "Missing OSD stats" end
     local profiles=timers+1+2*r[timers]+7
     local count=r[profiles]
-    if profiles+6~=#r or (count~=1 and count~=3) or r[8]<56 then
+    if profiles+(pages.api>=47 and 8 or 6)~=#r or (count~=1 and count~=3) or r[8]<56
+        or r[profiles+1]<1 or r[profiles+1]>count then
       return "Invalid OSD config"
     end
     local mask=count==1 and 2 or 8
     for _,item in ipairs(osdItems) do
       local pos=11+2*item[1]
+      local xy=u16(r,pos)%2048
       add(item[2],pos,0,mask-1,{choices=count==1 and toggle or visible,
-          value=floor(u16(r,pos)/2048)%mask})
+          xy=xy,startXY=xy,value=floor(u16(r,pos)/2048)%mask})
     end
   end,function(r,edits,i,original)
+    for j,f in ipairs(original) do
+      local xy=edits[j].xy
+      if xy~=f.xy then
+        if i and i~=j then return nil,"Change one item per save" end
+        local lo,hi,bottom=pages[5].bounds(r,j)
+        if not uint(xy,1023) or xy%32<lo or xy%32>hi or floor(xy/32)>bottom then
+          return nil,"Outside OSD canvas"
+        end
+        i=j
+      end
+    end
     if not i then return nil,"Select an OSD item" end
     local f=original[i]
-    local value=u16(r,f.pos)+(edits[i].value-f.value)*2048
+    local value=u16(r,f.pos)+(edits[i].value-f.value)*2048+edits[i].xy-f.xy
     return {osdItems[i][1],value%256,floor(value/256)}
   end)
   pages[5].single=true
+  pages[5].bounds=function(r,i)
+    -- AUTO can switch to NTSC. Restrict new placements to common rows.
+    local rows=r[2]==1 and 16 or 13
+    local id=osdItems[i][1]
+    if id==3 then return 4,25,rows-10,rows end
+    return 0,id==2 and 27 or 29,rows-1,rows
+  end
+  pages[5].coord=function(xy)
+    return xy%32+32*floor(xy/1024),floor(xy/32)%32
+  end
 
   -- The FC owns the VTX table. Indices are not frequencies or mW.
   local vtxType={[1]="RTC6705",[3]="SmartAudio",[4]="Tramp",[5]="MSP",[255]="None"}
@@ -581,7 +796,7 @@ do
     if r[12]~=1 or bands>8 or channels>8 or powers>8
         or r[2]<1 or r[2]>bands or r[3]<1 or r[3]>channels
         or r[4]<1 or r[4]>powers or r[5]>1 then return "Check VTX table" end
-    add("Band index",2,1,bands)
+    add("Band",2,1,bands)
     add("Channel",3,1,channels)
     add("Power index",4,1,powers)
     add("Pit mode",5,0,1,{choices=toggle,locked=r[1]==1})
@@ -592,12 +807,29 @@ do
     return {(out[2]-1)*8+out[3]-1,0,out[4],out[5]}
   end)
 
+  -- Betaflight 4.5: index, 8-byte name, letter, factory flag, channel
+  -- count and little-endian frequencies. Custom tables may reorder rows.
+  local pretty={["BOSCAM A"]="Boscam A",["BOSCAM B"]="Boscam B",
+    ["BOSCAM E"]="Boscam E",FATSHARK="FatShark",RACEBAND="Raceband"}
+  function pages.bandInfo(row,index,channels)
+    if not bytes(row,13+channels*2) or row[1]~=index or row[2]~=8 or
+        row[12]>1 or row[13]~=channels then return end
+    local name=string.char(table.unpack(row,3,10))
+    name=string.gsub(name,"%z.*$","")
+    if string.find(name,"[^ -~]") then return end
+    name=string.match(name,"^%s*(.-)%s*$")
+    name=pretty[string.gsub(string.upper(name),"_"," ")] or name
+    local letter=string.char(row[11])
+    if not string.match(letter,"^[%a%d]$") then letter=nil end
+    if name=="" and not letter then return end
+    return name~="" and name or "Band "..letter,letter or string.sub(name,1,1)
+  end
+
   pages[7]=page("Profiles",150,210,nil,function(r,add)
-    -- 1.46 STATUS_EX ends with a variable flight-mode extension and CPU temp.
-    if #r<24 or r[16]>15 or #r~=24+r[16] or r[14]<1 or r[14]>4
-        or r[11]>=r[14] or r[15]>=4 then return "Invalid profile status" end
+    local slot,_,rates=pages.status(r)
+    if not slot then return "Invalid profile status" end
     add("PID profile",11,1,r[14],{value=r[11]+1})
-    add("Rate profile",15,1,4,{value=r[15]+1})
+    add("Rate profile",15,1,rates,{value=r[15]+1})
   end,function(r,edits,i)
     if not i then return nil,"Select a profile" end
     if r[7]%2~=0 then return nil,"Disarm first" end
@@ -606,17 +838,192 @@ do
   pages[7].single=true
 
   pages[8]=page("Advanced PID",94,95,61,function(r,add)
-    for i,axis in ipairs(axes) do add(axis.." FF",31+2*i,0,2000,{word=true}) end
-    for i,axis in ipairs(axes) do add(axis.." D min",39+i,0,250) end
-    add("D min gain",43,0,100)
-    add("D min advance",44,0,200)
+    local d=modernD() and "D max" or "D min"
+    for i,axis in ipairs(axes) do add(axis.." FF",31+2*i,0,1000,{word=true}) end
+    for i,axis in ipairs(axes) do add(axis.." "..d,39+i,0,250) end
+    add(d.." gain",43,0,100)
+    add(d.." advance",44,0,200)
     add("Anti-gravity",22,0,250,{word=true,scale=10})
-    add("Angle limit",18,10,90,{unit="deg"})
+    add("Angle limit",18,10,modernD() and 80 or 85,{unit="deg"})
     add("I-term rotation",26,0,1,{choices=toggle})
     add("TPA mode",58,0,1,{choices={[0]="PD","D"}})
     add("TPA rate",59,0,100,{scale=100})
-    add("TPA breakpoint",60,750,2250,{word=true})
+    add("TPA breakpoint",60,1000,2000,{word=true})
+  end,function(out)
+    if pages.api==49 then
+      -- Validate the full SET, not just the visible edits. In particular,
+      -- RC adjustments allow FF up to 2000, but MSP caps it at 1000.
+      for i=1,3 do
+        if u16(out,31+2*i)>1000 then return nil,"Check "..axes[i].." FF (max 1000)" end
+        if out[39+i]>250 then return nil,"Check "..axes[i].." D max" end
+      end
+      if out[43]>100 or out[44]>200 or u16(out,22)>250 or out[26]>1 or out[59]>100
+          or out[18]<10 or out[18]>80 or u16(out,14)>500 or u16(out,16)>500 then
+        return nil,"Check advanced PID settings"
+      end
+      -- An absent optional feature is reported as zero. The auto profile
+      -- cell count is signed, with 255 on the wire meaning -1.
+      if out[48]<1 or out[48]>100 or (out[49]>8 and out[49]~=255) or out[50]>200 then
+        return nil,"Check motor / cell settings"
+      end
+      if out[9]>100 or out[51]>3 or out[52]>95 or out[53]>50 or out[54]>200 or out[55]>20 then
+        return nil,"Check feedforward settings"
+      end
+      if out[28]>4 or out[29]>1 or out[31]>100 or (out[32]>0 and out[32]<10) or out[32]>80
+          or out[47]>50 or out[56]>150 or out[57]>150 then return nil,"Check PID options" end
+    end
+    return out
   end)
+
+  -- Rescue keeps its wire layout across 1.46-1.49. The throttle settings
+  -- become shared autopilot controls in 1.47, then the tilt limit in 1.48.
+  -- Never change initial climb, sanity checks or permission to arm without fix.
+  local function checkRescue(r,fields)
+    for _,f in ipairs(fields) do
+      if f.value<f.min or f.value>f.max then return nil,"Check "..f.name end
+    end
+    if pages.api>=49 and u16(r,25)>100 then return nil,"Check initial climb" end
+    local lo,hover,hi=u16(r,9),u16(r,13),u16(r,11)
+    if lo>=hi or hover~=0 and (lo>=hover or hover>=hi) then return nil,"Use min < hover < max" end
+    return true
+  end
+  pages[11]=page("GPS Rescue",135,225,26,function(r,add)
+    if r[15]>2 or r[21]>1 or r[22]>2 then return "Unknown rescue mode" end
+    local ap,shared=pages.api>=47,pages.api>=48
+    add("Altitude mode",22,0,2,{choices={[0]="Maximum","Fixed","Current"}})
+    add("Return altitude",3,5,1000,{word=true,unit="m"})
+    add(shared and "AP max angle" or "Max angle",1,shared and 10 or 30,shared and 70 or 60,{word=true,unit="deg"})
+    add("Ground speed",7,pages.api>=49 and 200 or 0,3000,{word=true,scale=100,unit="m/s",step=5})
+    add("Descent distance",5,shared and 5 or 10,500,{word=true,unit="m"})
+    add("Ascend rate",17,50,2500,{word=true,scale=100,unit="m/s",step=5})
+    add("Descend rate",19,25,500,{word=true,scale=100,unit="m/s",step=5})
+    add("Min satellites",16,5,50)
+    add("Min start dist",23,shared and 5 or 10,30,{word=true,unit="m"})
+    add(ap and "AP throttle min" or "Throttle min",9,ap and 1050 or 1000,ap and 1400 or 2000,{word=true})
+    if shared and u16(r,13)==0 then
+      -- Zero requests automatic hover capture, not a PWM value.
+      add("AP hover",13,0,0,{word=true,locked=true,choices={[0]="Auto"}})
+    else
+      add(ap and "AP hover" or "Throttle hover",13,ap and 1100 or 1000,ap and 1700 or 2000,{word=true})
+    end
+    add(ap and "AP throttle max" or "Throttle max",11,ap and 1400 or 1000,2000,{word=true})
+    add("Sanity checks",15,0,2,{locked=true,choices={[0]="Off","On","FS only"}})
+    add("Arm w/o fix",21,0,1,{locked=true,choices=toggle})
+  end,function(out,_,_,original)
+    local ok,err=checkRescue(out,original)
+    if not ok then return nil,err end
+    -- In 1.49 MSP_SET_GPS_RESCUE clamps 0 to 2, disabling auto capture.
+    if pages.api>=49 and u16(out,13)==0 then
+      return nil,"Cannot preserve auto hover"
+    end
+    return out
+  end)
+  -- Failsafe needs to validate the existing configuration without sending 225.
+  pages[11].check=function(r)
+    local fields,err=pages[11].decode(r)
+    if not fields then return nil,err end
+    return checkRescue(r,fields)
+  end
+
+  -- MSP 136/226 always carries seven words. The last one is unused in 1.49.
+  pages[12]=page("GPS PIDs",136,226,14,function(r,add)
+    local limit=pages.api>=47 and 200 or 255
+    local first=pages.api>=47 and "Altitude " or "Throttle "
+    local second=pages.api>=48 and "Position " or "Velocity "
+    for i=1,pages.api>=49 and 6 or 7 do
+      local pos=2*i-1
+      if u16(r,pos)>limit then return "Invalid GPS PID" end
+      local label=i==7 and "Yaw P" or (i<=3 and first or second)..string.sub("PIDPID",i,i)
+      add(label,pos,0,limit,{word=true})
+    end
+  end)
+
+  -- Since 1.48 this reads and writes the active battery profile. The
+  -- controller verifies that profile via STATUS_EX before the write.
+  pages[13]=page("Battery",32,33,13,function(r,add)
+    add("Cell min",8,100,500,{word=true,scale=100,unit="V"})
+    add("Cell warning",12,100,500,{word=true,scale=100,unit="V"})
+    add("Cell max",10,100,500,{word=true,scale=100,unit="V"})
+    add("Capacity",4,0,20000,{word=true,unit="mAh",step=25})
+  end,function(out)
+    local lo,warn,hi=u16(out,8),u16(out,12),u16(out,10)
+    if lo<100 or hi>500 or lo>=warn or warn>=hi then return nil,"Use min < warning < max" end
+    if u16(out,4)>20000 then return nil,"Check battery capacity" end
+    if pages.api>=49 and (out[6]>2 or out[7]>4) then return nil,"Check meter sources" end
+    -- Match the FC's rounded legacy decivolt mirrors. Leave the two
+    -- voltage and current meter source bytes (6 and 7) untouched.
+    for i=1,3 do out[i]=floor((u16(out,6+2*i)+5)/10) end
+    return out
+  end)
+  pages[13].reboot=true
+
+  -- MSP 56 lists length-prefixed meters. Match BATTERY_1 (10) and
+  -- ADC resistor divider (0) by ID and type, never by list order.
+  -- sensors/voltage.h and voltage_ids.h agree across API 1.46-1.49.
+  pages[16]=page("VBAT Scale",56,57,nil,function(r,add)
+    if #r==0 then return "Missing voltage meters" end
+    local pos,i=nil,2
+    for n=1,r[1] do
+      local len=r[i]
+      if not len or len<2 or i+len>#r then return "Invalid voltage meter" end
+      if r[i+1]==10 then
+        if pos or len~=5 or r[i+2]~=0 then return "Unsupported VBAT meter" end
+        if r[i+4]==0 or r[i+5]==0 then return "Invalid VBAT divider" end
+        pos=i+3
+      end
+      i=i+len+1
+    end
+    if i~=#r+1 then return "Invalid voltage meters" end
+    if not pos then return "No VBAT ADC meter" end
+    add("VBAT Scale",pos,0,255)
+  end,function(out,_,changed,original)
+    -- MSP 57 takes one ID and three values, without the length or type.
+    local i=original[1].pos
+    return {10,out[i],out[i+1],out[i+2]}
+  end)
+
+  -- Guard and low-throttle times stay in tenths of a second. Only byte 2
+  -- changed units in 1.47, from motor-off tenths to landing seconds.
+  pages[14]=page("Failsafe",75,76,8,function(r,add)
+    local landingMax=pages.api>=47 and 250 or 200
+    if r[5]>2 or r[8]>2 then return "Unknown failsafe mode" end
+    if r[1]<1 or r[1]>200 or r[2]>landingMax or u16(r,6)>300 then return "Invalid failsafe delay" end
+    if u16(r,3)<750 or u16(r,3)>2250 then return "Invalid land throttle" end
+    add("Procedure",8,0,2,{choices={[0]="Land","Drop","GPS Rescue"}})
+    add("Switch mode",5,0,2,{choices={[0]="Stage 1","Kill","Stage 2"}})
+    add("Guard time",1,1,200,{scale=10,unit="s"})
+    add("Throttle low",6,0,300,{word=true,scale=10,unit="s"})
+    add("Landing throttle",3,750,2250,{word=true,unit="us"})
+    add(pages.api>=47 and "Landing time" or "Motor off delay",2,0,landingMax,{scale=pages.api>=47 and 1 or 10,unit="s"})
+  end)
+  pages[14].reboot=true
+
+  -- Byte 27 switches from feedforward to throttle in 1.47. Byte 32 is
+  -- the smoothing mode in all supported versions. Leave byte 25 reserved.
+  pages[15]=page("Receiver",44,45,nil,function(r,add)
+    if #r~=(pages.api>=47 and 39 or 38) then return "Invalid receiver reply" end
+    if r[23]>90 or r[31]>250 or r[32]>1 then return "Invalid receiver config" end
+    add("Stick low",6,1000,pages.api>=49 and 1999 or 2000,{word=true,unit="us"})
+    add("Stick center",4,1200,1700,{word=true,unit="us"})
+    add("Stick high",2,1000,2000,{word=true,unit="us"})
+    add("Camera angle",23,0,90,{unit="deg"})
+    add("RC smoothing",32,0,1,{choices=toggle})
+    add("Setpoint cutoff",26,0,255,{unit="Hz",auto=true})
+    add(pages.api>=47 and "Thr cutoff" or "FF cutoff",27,0,255,{unit="Hz",auto=true})
+    add("Auto factor",31,0,250)
+  end,function(out)
+    local lo,mid,hi=u16(out,6),u16(out,4),u16(out,2)
+    if lo>=mid or mid>=hi then return nil,"Use low < center < high" end
+    if lo<u16(out,9) or hi>u16(out,11) then return nil,"Check receiver pulse limits" end
+    -- Avoid implicit clamping of unrelated receiver settings on API 1.49.
+    if pages.api>=49 and (out[1]>16 or out[8]>10 or u16(out,9)<750 or u16(out,11)>2250
+        or mid<1200 or mid>1700 or u16(out,15)<1000 or u16(out,15)>2000
+        or out[17]>19 or out[28]>250 or out[30]>1) then return nil,"Check receiver config" end
+    -- End SET before the six-byte ExpressLRS UID and optional model ID.
+    for i=#out,33,-1 do out[i]=nil end
+    return out
+  end)
+  pages[15].reboot=true
 end
 
 -- EdgeTX SD snapshots. The file stores MSP reply bytes, never executable Lua.
@@ -789,9 +1196,227 @@ do
   end
 end
 
+-- Nova 5 is a RAM-only peer. It cannot reach CRSF, the SD card or real
+-- backups. Data is allocated on entry and discarded on exit.
+local demo={active=false,bus={},backup={}}
+do
+  local link,slots=demo.bus,demo.backup
+  local db,profiles,snapshots,pending
+  local function copy(t)
+    local out={}
+    for i=1,#t do out[i]=t[i] end
+    return out
+  end
+  local function zeros(n)
+    local out={}
+    for i=1,n do out[i]=0 end
+    return out
+  end
+  local function word(t,i,v)
+    t[i],t[i+1]=v%256,math.floor(v/256)
+  end
+  local function bandRow(i)
+    local name=({"BOSCAM_A","BOSCAM_B","BOSCAM_E","FATSHARK","RACEBAND"})[i]
+    if not name then return end
+    local row={i,8,string.byte(name,1,8)}
+    row[11],row[12],row[13]=string.byte("ABEFR",i),1,8
+    local start,step=({5865,5733,5705,5740,5658})[i],({-20,19,-20,20,37})[i]
+    for n=0,7 do
+      word(row,14+2*n,i==3 and n>=4 and 5885+(n-4)*20 or start+n*step)
+    end
+    return row
+  end
+  function demo.start()
+    local adv,filters,tune,osd=zeros(61),zeros(56),zeros(53),zeros(259)
+    adv[18],adv[22],adv[26],adv[32]=60,80,1,20
+    adv[33],adv[35],adv[37]=120,125,120
+    adv[40],adv[41],adv[43],adv[44]=40,46,37,20
+    adv[47],adv[48],adv[49],adv[58],adv[59]=15,100,255,1,65
+    word(adv,60,1350)
+    tune[1]=2
+    for i=2,9 do tune[i]=100 end
+    tune[18],tune[19],tune[36],tune[37]=1,100,1,100
+    for i,hz in ipairs({75,150,75,150,250,500,250,500}) do
+      word(tune,({20,22,24,26,38,40,42,44})[i],hz)
+      word(filters,({2,27,34,36,21,23,30,32})[i],hz)
+    end
+    filters[1],filters[44],filters[45],filters[48],filters[49]=250,3,100,5,3
+    word(filters,40,300) word(filters,42,100) word(filters,46,600)
+    word(filters,50,50) word(filters,52,500)
+    filters[54],filters[55],filters[56]=100,80,70
+    osd[1],osd[2],osd[8],osd[207],osd[239],osd[246]=49,1,98,31,2,20
+    osd[251],osd[252],osd[254],osd[255],osd[258],osd[259]=3,1,24,11,156,255
+    -- PAL positions, stored as x + 32*y with the profile mask above bit 10.
+    for id,xy in pairs({[1]=33,[22]=65,[46]=55,[55]=87,[7]=418,[8]=43,
+        [5]=375,[6]=438,[9]=385,[10]=450,[11]=97,[12]=129,[2]=237,[3]=174,
+        [20]=327,[14]=462,[15]=161,[31]=193}) do
+      word(osd,11+id*2,xy+((id==1 or id==7 or id==8 or id==14 or id==46) and 2048 or 0))
+    end
+    db={
+      [1]={0,1,49},[2]={66,84,70,76},[3]={26,12,2,9,string.byte("2026.12.2",1,9)},
+      [10]={string.byte("Nova 5",1,6)},[160]={string.byte("NOVA 5  DEMO",1,12)},
+      [119]={0,1,2,4,27,46},[150]={125,0,0,0,43,0,0,0,0,0,0,18,0,4,0,0,25,0,0,0,0,0,39,0,6,3,0},
+      [112]={45,80,30,47,84,34,45,80,0,50,50,75,40,0,0},[94]=adv,
+      [111]={12,15,67,67,60,0,50,0,0,0,20,10,12,15,0,100,158,7,158,7,158,7,3,45},
+      [92]=filters,[140]=tune,[145]={1,1,1},[84]=osd,
+      [88]={3,5,1,1,0,26,22,1,0,0,0,1,5,8,4},
+      [135]={45,0,50,0,100,0,220,5,76,4,164,6,70,5,2,8,244,1,150,0,0,0,20,0,10,0},
+      [136]={20,0,15,0,20,0,8,0,40,0,12,0,0,0},
+      [32]={33,42,35,20,5,1,2,74,1,164,1,94,1},
+      [56]={1,5,10,0,110,10,1},
+      [75]={15,60,232,3,0,100,0,1},
+      [44]={9,108,7,220,5,26,4,0,117,3,67,8,0,0,226,4,0,0,0,0,0,0,25,0,0,0,55,35,0,0,30,1,0,0,0,0,0,0,0}
+    }
+    profiles,snapshots,pending,demo.active={},{},nil,true
+  end
+  function demo.stop()
+    db,profiles,snapshots,pending,demo.active=nil,nil,nil,nil,false
+  end
+
+  -- Keep a single default set. Only modified profiles occupy extra RAM.
+  -- Sliders can be edited and read back, without simulating FC gain math.
+  local profileIndex={[112]=11,[94]=11,[140]=11,[92]=11,[111]=15}
+  local setters={[202]=112,[95]=94,[204]=111,[141]=140,[93]=92,
+    [225]=135,[226]=136,[33]=32,[76]=75,[45]=44}
+  local function read(cmd,band)
+    if cmd==137 then return bandRow(band) end
+    if cmd==230 then
+      local out={12,table.unpack(db[160])}
+      out[14]=#db[150]
+      for i,v in ipairs(db[150]) do out[14+i]=v end
+      return out
+    end
+    local group=profiles[cmd]
+    local raw=group and group[db[150][profileIndex[cmd]]] or db[cmd]
+    if raw then return copy(raw) end
+  end
+  local function write(cmd,data)
+    if cmd==250 then return #data==0 end
+    if cmd==210 and #data==1 then
+      local pos=data[1]>=128 and 15 or 11
+      local index=data[1]%128
+      if index>=db[150][pos==15 and 25 or 14] then return end
+      db[150][pos]=index
+    elseif cmd==57 and #data==4 and data[1]==db[56][3] then
+      db[56][5],db[56][6],db[56][7]=data[2],math.max(1,data[3]),math.max(1,data[4])
+    elseif cmd==85 and #data==3 and data[1]<db[84][8] then
+      local p=11+2*data[1]
+      db[84][p],db[84][p+1]=data[2],data[3]
+    elseif cmd==89 and #data==4 then
+      local band,n=math.floor(data[1]/8)+1,data[1]%8
+      local row,v=bandRow(band),db[88]
+      if not row then return end
+      v[2],v[3],v[4],v[5]=band,n+1,data[3],data[4]
+      v[6],v[7]=row[14+2*n],row[15+2*n]
+    else
+      local id=setters[cmd]
+      if not id or #data~=(id==44 and 32 or #db[id]) then return end
+      local pos=profileIndex[id]
+      if pos then
+        profiles[id]=profiles[id] or {}
+        profiles[id][db[150][pos]]=data
+      else
+        for i,v in ipairs(data) do db[id][i]=v end
+      end
+    end
+    return true
+  end
+  function link.send(cmd,payload,band)
+    if pending or not demo.active then return false end
+    pending={cmd=cmd,data=payload and copy(payload),band=band}
+    return true
+  end
+  function link.reset() pending=nil end
+  function link.busy() return pending~=nil end
+  function link.sentAt() return pending and pending.time end
+  function link.tick(now)
+    if not pending then return end
+    if not pending.time then pending.time=now return end
+    local p=pending
+    pending=nil
+    if p.data then
+      if write(p.cmd,p.data) then return p.cmd,{} end
+    else
+      local row=read(p.cmd,p.band)
+      if row then return p.cmd,row end
+    end
+    return p.cmd,nil,"FC rejected"
+  end
+
+  -- Compact, immutable copies of the four tuning records for each slot.
+  local function bank(uid,version,slot)
+    if not demo.active then return end
+    local key=uid.."_"..version.."_"..slot
+    if not snapshots[key] then snapshots[key]={} end
+    return snapshots[key]
+  end
+  local function put(b,i,records)
+    local entry={rev=b[i] and b[i].rev+1 or 1,data={}}
+    for id,t in pairs(records) do entry.data[id]=string.char(table.unpack(t)) end
+    b[i]=entry
+  end
+  function slots.state(uid,version,slot,i)
+    local b=bank(uid,version,slot)
+    if b and b[i] then return "ready",b[i].rev end
+    return "empty",-1
+  end
+  function slots.protect(uid,version,slot,records)
+    local b=bank(uid,version,slot)
+    if not b then return nil,"Demo ended" end
+    if not b[1] then put(b,1,records) end
+    put(b,2,records)
+    return true
+  end
+  function slots.save(uid,version,slot,records,i,expected)
+    if i~=3 and i~=4 and i~=5 then return nil,"Select a Custom slot" end
+    local b=bank(uid,version,slot)
+    if not b then return nil,"Demo ended" end
+    if expected and expected~=(b[i] and b[i].rev or -1) then return nil,"Backup changed. Reopen slots." end
+    put(b,i,records)
+    return true
+  end
+  function slots.load(uid,version,slot,i)
+    local b=bank(uid,version,slot)
+    if not b or not b[i] then return nil,"No matching backup" end
+    local data={}
+    for id,s in pairs(b[i].data) do data[id]={string.byte(s,1,#s)} end
+    return data
+  end
+end
+
 -- Non-blocking MSP controller. All configuration writes are initiated from
 -- the review dialog. Never queue writes for a later disarm or reconnection.
+-- The radio sensor functions retain the real tele upvalue. Only the UI
+-- and the controller below can see the simulated instruments and adapters.
+local radioBus,radioBackup,sensors=bus,backup,tele
+local bus,backup,tele=radioBus,radioBackup,sensors
 local fc={}
+function fc.badge()
+  if demo.active then return "DEMO" end
+  if fc.lock then return "LOCKED" end
+  if fc.ready and tele.state=="NO FM" and not tele.seenFM then return "MSP" end
+  if tele.state=="DISARMED" and not tele.safe then return "SYNC" end
+  return tele.state
+end
+function fc.notice()
+  if demo.active then return compactLCD and "RTN to exit" or "EXIT ends demo" end
+  if fc.lock then return "FC locked" end
+  if fc.ready then return backupText end
+  if fc.cold then
+    if tele.state=="NO FM" and not tele.seenFM then return "MSP check" end
+    return "FC locked"
+  end
+  return backupText
+end
+function fc.linkHint()
+  if fc.uncertain then return "Write interrupted. Verify FC settings!" end
+  if tele.state=="NO LINK" then return "Check receiver power and CRSF link" end
+  if tele.state=="NO FM" then
+    if not fc.cold or tele.seenFM then return "FM lost. Check telemetry and exit." end
+    if fc.ready then return "Synced  /  ARM checked via MSP" end
+    return "Select a menu to check via MSP"
+  end
+end
 local slotNames={"Original","Previous","Custom 1","Custom 2","Custom 3"}
 local MSP_NAME=10
 local function readName(data)
@@ -802,16 +1427,26 @@ local function readName(data)
   return string.match(text,"^%s*(.-%S)%s*$") or unnamed
 end
 local function view(v)
+  -- Only initial sync and opening a page install a read-only continuation.
+  -- It must expire before a dialog, edit, backup or save can be entered.
+  if v~="busy" then fc.readOnly,fc.recovering=nil,nil end
   ui.view,dirty=v,true
 end
 local function home()
-  ui.pageId=nil
+  -- Keep read-only data for this connection, never a write permit or poll.
+  if fc.direct then
+    bus.reset(true)
+    fc.direct,fc.pending,fc.next,fc.delay=nil,nil,nil,nil
+  end
+  ui.preview,ui.progress,ui.opening=nil,nil,nil
+  ui.pageId,ui.pos=nil,nil
   ui.appearance,ui.slots=nil,nil
-  ui.adv,ui.layout,ui.groups,ui.targets=nil,nil,nil,nil
+  ui.adv,ui.meter,ui.layout,ui.groups,ui.targets=nil,nil,nil,nil,nil
   ui.fields,ui.raw,ui.dialog,ui.edit,ui.index,ui.job=nil,nil,nil,nil,nil,nil
   view("home")
 end
 local function dialog(titleText,lines,action,yes,back)
+  if demo.active and titleText~="Exit Demo?" then titleText="DEMO   /   "..titleText end
   ui.dialog={title=titleText,lines=lines,go=action,yes=yes or "OK",back=back or home,option=1,page=1}
   view("dialog")
 end
@@ -820,23 +1455,31 @@ local function alert(titleText,lines,back)
   ui.dialog.alert=true
 end
 local function listing()
-  ui.dialog,ui.edit=nil,nil
+  ui.dialog,ui.edit,ui.pos=nil,nil,nil
   view("list")
 end
 local function waitFor(text)
-  ui.note=text
+  ui.note=fc.recovering and "Reconnecting..." or text
   view("busy")
 end
 local function valueText(f,n)
   local v=n or f.value
+  if f.auto and v==0 then return "Auto" end
   if f.choices and f.choices[v] then return tostring(f.choices[v]) end
   local k=f.scale or 1
   local format=k==1000 and "%.3f" or k==100 and "%.2f" or k==10 and "%.1f" or "%g"
   return string.format(format,v/k)..(f.unit and " "..f.unit or "")
 end
+local function xyText(xy)
+  local x,y=pages[5].coord(xy)
+  return "X"..x.." Y"..y
+end
+local function modified(f)
+  return f.value~=f.start or f.xy~=f.startXY or f.startField~=nil
+end
 local function changed(fields)
   local n=0
-  for _,f in ipairs(fields) do if f.value~=f.start then n=n+1 end end
+  for _,f in ipairs(fields) do if modified(f) then n=n+1 end end
   return n
 end
 local function remember(fields)
@@ -845,13 +1488,20 @@ local function remember(fields)
 end
 local function summary(fields,lines)
   for _,f in ipairs(fields) do
-    if f.value~=f.start then
-      lines[#lines+1]={f.name,valueText(f,f.start),valueText(f)}
+    if f.value~=f.start or f.startField then
+      lines[#lines+1]={f.name,valueText(f.startField or f,f.start),valueText(f)}
+    end
+    if f.xy~=f.startXY then
+      lines[#lines+1]={f.name.." XY",xyText(f.startXY),xyText(f.xy)}
     end
   end
 end
 local function reject(reason)
-  bus.reset()
+  bus.reset(true)
+  ui.opening=nil
+  local direct,cmd=fc.direct,fc.pending or fc.reply
+  fc.cache,fc.optional,ui.progress,ui.preview=nil,nil,nil,nil
+  fc.direct=nil
   fc.next,fc.delay,fc.pending=nil,nil,nil
   local warn=fc.writing
   fc.writing=nil
@@ -869,11 +1519,49 @@ local function reject(reason)
   elseif reason=="Manual tuning detected" then
     hint="Check slider settings in Configurator."
   end
+  if direct then
+    fc.ready,fc.uid,fc.slot,backupText=false,nil,nil,"--"
+    ui.craftName=unnamed
+    local page=pages[ui.pageId]
+    local context=VERSION.."   /   "..(page and page.name or "FC")
+    if cmd then context=context.."   /   MSP "..cmd end
+    home()
+    alert("FC check stopped",{reason or "Missing response",
+      context,"No settings sent.",hint})
+    ui.dialog.fcCheck=true
+    return
+  end
   alert("Action stopped",{reason or "Missing response","No settings were sent.",hint})
 end
-local function request(cmd,cb,payload)
-  if not tele.safe or (payload and not tele.recent) then return reject("Flight status expired") end
-  if not bus.send(cmd,payload) then return reject("MSP request unavailable") end
+local function recent(now)
+  local d=fc.direct
+  if not d then return tele.recent end
+  return d.valid and tele.state=="NO FM" and not tele.seenFM and
+    now>=d.checked and now-d.sampleStart<=75
+end
+local function request(cmd,cb,payload,band)
+  local d=fc.direct
+  if d then
+    if tele.state~="NO FM" or tele.seenFM then return reject("Flight status expired") end
+    -- Only discovery, identity and state reads may run before two valid
+    -- disarm samples. Every SET (including EEPROM) needs its own STATUS_EX.
+    if not d.valid and cmd~=1 and cmd~=2 and cmd~=3 and cmd~=160 and cmd~=119 and cmd~=150 and cmd~=230 and cmd~=MSP_NAME then
+      return reject("Disarm not confirmed")
+    end
+    if d.poll then
+      if d.after or payload then return reject("FC check busy") end
+      d.after=function() request(cmd,cb,nil,band) end
+      return
+    end
+    if payload then
+      if not d.permit or not recent(getTime()) then return reject("Flight status expired") end
+      d.permit=nil
+    end
+    -- Start the response clock only once EdgeTX accepts the request.
+    d.started=nil
+    d.sending=payload~=nil
+  elseif not tele.safe or (payload and not tele.recent) then return reject("Flight status expired") end
+  if not bus.send(cmd,payload,band) then return reject("MSP request unavailable") end
   if payload then fc.writing=true end
   fc.next,fc.pending=cb,cmd
 end
@@ -883,44 +1571,192 @@ local function getUID(data)
   for _,n in ipairs(data) do uid=uid..string.format("%02X",n) end
   if not string.match(uid,"^0+$") and not string.match(uid,"^F+$") then return uid end
 end
-local function checkUID(nextStep)
-  request(160,function(data)
-    if getUID(data)~=fc.uid then
-      fc.ready=false
-      ui.craftName=unnamed
-      backupText="--"
-      return reject("Aircraft ID changed")
-    end
-    nextStep()
-  end)
+local function matchesUID(data)
+  if fc.uid and getUID(data)==fc.uid then return true end
+  fc.ready=false
+  ui.craftName=unnamed
+  backupText="--"
+  reject("Aircraft ID changed")
 end
-local function status(data)
-  if #data<24 or data[16]>15 or #data~=24+data[16] or data[14]<1 or data[14]>4 or data[11]>=data[14] or data[15]>=4 then return end
-  return "P"..(data[11]+1).."R"..(data[15]+1)
+local function checkUID(nextStep)
+  request(160,function(data) if matchesUID(data) then nextStep() end end)
 end
 -- MSP modes follow the order advertised by MSP_BOXIDS, not permanent IDs.
 local function unsafe(data)
-  if data[7]%2~=0 then return true end
+  if data[7]%2~=0 then return "ARMED" end
   local bit=fc.failsafe
   if not bit then return false end
   local index=floor(bit/8)
-  if index>=4+data[16] then return true end
+  if index>=4+data[16] then return "CHECK ARM" end
   local value=data[index<4 and 7+index or 13+index]
-  return floor(value/2^(bit%8))%2~=0
+  if floor(value/2^(bit%8))%2~=0 then return "FAILSAFE" end
 end
-local function checkState(nextStep,expected)
-  request(150,function(data)
-    if not status(data) or unsafe(data) then
-      fc.blocked=getTime()
-      return
+local function disarmed(data)
+  local why=unsafe(data)
+  if why then
+    fc.blocked,fc.guard=getTime(),why
+    return false
+  end
+  local d=fc.direct
+  if d then
+    local now=getTime()
+    if not fc.failsafe or not d.started or now<d.started or now-d.started>75 then
+      if d.started and now-d.started>75 and fc.reconnect() then return false end
+      reject("Missing or late arm check")
+      return false
     end
-    if status(data)~=(expected or fc.slot) then
+    d.checked,d.sampleStart=now,d.started
+  end
+  return true
+end
+local function acceptState(data,nextStep,expected,readOnly)
+    local slot,battery,rates,count=pages.status(data)
+    if not slot then
+      fc.ready=false
+      return reject("Invalid flight status")
+    end
+    if not disarmed(data) then return end
+    if slot~=(expected or fc.slot) or rates~=fc.rateCount or data[14]~=fc.pidCount
+        or battery~=fc.battery or count~=fc.batteryCount then
       fc.ready=false
       backupText="--"
       return reject("Active profiles changed")
     end
+    local d=fc.direct
+    if d and not readOnly then d.permit=true end
     nextStep(data)
+    if d then d.permit=nil end
+end
+local function checkState(nextStep,expected)
+  request(150,function(data) acceptState(data,nextStep,expected) end)
+end
+-- Fetch both samples in the same FC transaction for read-only navigation.
+-- No 230 reply can authorize a write. Discovery and writes keep separate
+-- samples. If the peer explicitly rejects 230, use the two ordinary GETs.
+local function pageCheck(nextStep)
+  local function separate()
+    checkUID(function() checkState(nextStep) end)
+  end
+  if fc.singleReads then return separate() end
+  request(230,function(data)
+    if not data then
+      fc.singleReads=true
+      return separate()
+    end
+    if #data<38 or #data>56 or data[1]~=12 or data[14]~=#data-14 then
+      fc.singleReads=true
+      return reject("Invalid combined reply")
+    end
+    if matchesUID({table.unpack(data,2,13)}) then
+      acceptState({table.unpack(data,15)},nextStep,nil,true)
+    end
   end)
+end
+-- An uninterrupted connection needs one new ID and state pair per page.
+-- Initial sync and recovery still require two disarm samples.
+-- No cached record ever grants a permit to send a SET.
+local function validateEntry(ready,warm)
+  if warm then
+    return pageCheck(function(data)
+      if fc.direct then fc.direct.valid=true end
+      ready(data)
+    end)
+  end
+  checkUID(function() checkState(function(data)
+    if not fc.direct then return ready(data) end
+    fc.delay=fc.direct.checked+35
+    fc.next=function() checkUID(function() checkState(function(fresh)
+      fc.direct.valid=true
+      ready(fresh)
+    end) end) end
+  end) end)
+end
+-- A slow read (especially OSD or PID_ADVANCED) occupies the only MSP
+-- transaction slot. Refresh identity and the arm state before exposing
+-- the result. Only a validated STATUS_EX reply renews the sample.
+local function afterRead(nextStep)
+  local d=fc.direct
+  if d and d.valid and getTime()-d.checked>=50 then
+    waitFor("Checking flight status")
+    -- No editor, write or SD operation is available during the first
+    -- read-only sync. Recheck the UID at its boundary, not on every row.
+    if ui.progress then return checkState(function() nextStep() end) end
+    if ui.opening then return pageCheck(function() nextStep() end) end
+    return checkUID(function() checkState(function() nextStep() end) end)
+  end
+  nextStep()
+end
+local function readBands(fields,ready,firstRow)
+  local band=fields[1]
+  local labels,codes,rows={},{},{}
+  band.choices,band.codes,band.rows=labels,codes,rows
+  for v=1,band.max do labels[v],codes[v]="Band "..v,"#"..v end
+  local function fetch(v)
+    if v>band.max then
+      for i=1,band.max do if not rows[i] then return ready() end end
+      if fc.cache then
+        fc.cache.bands={choices=labels,codes=codes,rows=rows,channels=fields[2].max}
+      end
+      return ready()
+    end
+    local function process(row)
+      -- Some FC builds do not expose band names. Preserve access to
+      -- the original indexed controls without guessing standard order.
+      if not row then return ready() end
+      local name,code=pages.bandInfo(row,v,fields[2].max)
+      if name then labels[v],codes[v],rows[v]=name,code,row end
+      if v==band.max then return fetch(v+1) end
+      afterRead(function() fetch(v+1) end)
+    end
+    if firstRow and v==band.value then return process(firstRow) end
+    waitFor("Reading VTX bands  "..v.." / "..band.max)
+    request(137,process,nil,v)
+  end
+  fetch(1)
+end
+local function knownBands(fields)
+  local b=fc.cache and fc.cache.bands
+  local f=fields[1]
+  if b and #b.rows==f.max and b.channels==fields[2].max then
+    f.choices,f.codes,f.rows=b.choices,b.codes,b.rows
+    return true
+  end
+end
+-- The cache is only a preview. Never supply these records to the backup,
+-- comparison before SET, or write/readback paths.
+local function preload(ready)
+  if fc.lock then return ready() end
+  local cache={uid=fc.uid,slot=fc.slot}
+  fc.cache=cache
+  local ids={2,1,8,3,4,5,6}
+  local function read(n)
+    local id=ids[n]
+    ui.progress=n
+    if not id then
+      waitFor("Checking aircraft")
+      return pageCheck(function(data)
+        cache[7]=data
+        cache.verified=true
+        ui.progress=nil
+        ready(data)
+      end)
+    end
+    -- The requested entry is read live immediately after the final check.
+    if id==ui.pageId or id==8 and ui.pageId==1 then return read(n+1) end
+    local p=pages[id]
+    waitFor("Loading "..p.name)
+    fc.optional=p.read
+    request(p.read,function(raw)
+      local fields=raw and p.decode(raw)
+      if fields then cache[id]=raw end
+      local function more() read(n+1) end
+      if not ids[n+1] and not fields then return more() end
+      afterRead(function()
+        if id==6 and fields then readBands(fields,more) else more() end
+      end)
+    end)
+  end
+  read(1)
 end
 local function updateBackup()
   local state,rev,count,bad={},{},0,false
@@ -952,40 +1788,113 @@ local function sdFailure(why)
     "Check the SD card and free space.",
     ui.fields and "Your draft is still available." or "Check the selected slot before retrying."},back)
 end
-local function identify(nextStep)
-  fc.ready=false
-  ui.craftName=unnamed
-  waitFor("Checking Betaflight")
+local function readFirmware(nextStep,verify)
+  local function incompatible(reason)
+    fc.ready,fc.cache,fc.uid,fc.slot,fc.version,fc.battery=false,nil,nil,nil,nil,nil
+    ui.craftName,backupText=unnamed,"--"
+    if verify then return reject("Firmware changed. Reconnect.") end
+    fc.direct=nil
+    alert("Unsupported firmware",{reason,VERSION.." supports MSP 1.46-1.49",
+      "Check the FC version. No settings sent."})
+  end
   request(1,function(api)
-    if #api~=3 or api[2]~=1 or api[3]~=46 then return reject("Requires MSP API 1.46") end
+    if #api~=3 then return reject("Invalid MSP API reply") end
+    if not pages.supported(api) then
+      return incompatible("FC reports MSP API "..api[2].."."..api[3])
+    end
     request(2,function(id)
-      if #id~=4 or string.char(id[1],id[2],id[3],id[4])~="BTFL" then return reject("Betaflight required") end
+      if #id~=4 or string.char(id[1],id[2],id[3],id[4])~="BTFL" then
+        return incompatible("Betaflight required")
+      end
       request(3,function(ver)
-        if #ver~=3 or ver[1]~=4 or ver[2]~=5 then return reject("Requires Betaflight 4.5.x") end
-        fc.version="4.5."..ver[3]
-        request(160,function(data)
-          fc.uid=getUID(data)
-          if not fc.uid then return reject("Invalid aircraft ID") end
-          request(119,function(ids)
-            if ids[1]~=0 then return reject("ARM flag unavailable") end
-            fc.failsafe=nil
-            for i,v in ipairs(ids) do if v==27 then fc.failsafe=i-1 end end
-            request(150,function(d)
-              fc.slot=status(d)
-              if not fc.slot then return reject("Unknown flight status") end
-              if unsafe(d) then fc.blocked=getTime() return end
-              request(MSP_NAME,function(bytes)
-                ui.craftName=readName(bytes)
-                fc.ready=true
-                updateBackup()
-                nextStep()
-              end)
-            end)
+        local version=pages.firmware(api[3],ver)
+        if not version or (verify and (version~=fc.version or api[3]~=pages.api)) then
+          return incompatible("Check firmware for API 1."..api[3])
+        end
+        if api[3]==46 and tele.extended then return reject("Unexpected flight mode") end
+        pages.api,fc.version=api[3],version
+        nextStep()
+      end)
+    end)
+  end)
+end
+local function identify(nextStep,expectedUID)
+  fc.ready,fc.cache,fc.version,fc.uid,fc.slot,fc.battery=false,nil,nil,nil,nil,nil
+  ui.craftName=unnamed
+  fc.readOnly=nextStep
+  waitFor("Checking Betaflight")
+  readFirmware(function()
+    request(160,function(data)
+      fc.uid=getUID(data)
+      if not fc.uid then return reject("Invalid aircraft ID") end
+      if expectedUID and fc.uid~=expectedUID then return reject("Aircraft ID changed") end
+      request(119,function(ids)
+        if ids[1]~=0 then return reject("ARM flag unavailable") end
+        fc.failsafe=nil
+        for i,v in ipairs(ids) do
+          if (v==0 and i~=1) or (v==27 and fc.failsafe) then
+            return reject("Ambiguous flight flags")
+          end
+          if v==27 then fc.failsafe=i-1 end
+        end
+        if not fc.failsafe then return reject("Failsafe flag unavailable") end
+        request(150,function(d)
+          fc.slot,fc.battery,fc.rateCount,fc.batteryCount=pages.status(d)
+          if not fc.slot then return reject("Unknown flight status") end
+          fc.pidCount=d[14]
+          if not disarmed(d) then return end
+          local function ready()
+            if fc.direct then fc.direct.valid=true end
+            fc.ready=true
+            if ui.pageId~=9 and ui.pageId~=10 then updateBackup() end
+            preload(nextStep)
+          end
+          request(MSP_NAME,function(bytes)
+            ui.craftName=readName(bytes)
+            if not fc.direct then return ready() end
+            fc.delay=fc.direct.checked+35
+            fc.next=function() checkUID(function() checkState(ready) end) end
           end)
         end)
       end)
     end)
   end)
+end
+-- One bounded retry for a missing read-only status check. Never reuse
+-- fc.next: even a GET can be the last step before an SD or FC write.
+function fc.reconnect()
+  local d,open,previous=fc.direct,fc.readOnly,ui.view
+  if fc.recovering or fc.writing or fc.lock or fc.uncertain or fc.inFlight or fc.blocked
+      or demo.active or (d and (d.after or d.sending or d.done)) then return false end
+  if not open and (not d or previous=="busy" or not d.valid) then return false end
+  bus.reset(true)
+  fc.pending,fc.next,fc.delay,fc.optional=nil,nil,nil,nil
+  fc.direct=d and {} or nil
+  fc.recovering=true
+  ui.preview,ui.progress,ui.opening=nil,nil,nil
+  waitFor("Reconnecting...")
+  if not fc.ready then
+    identify(open,fc.uid)
+  else
+    validateEntry(function(data)
+      if not open then
+        if ui.dialog then ui.dialog.option=1 end
+        view(previous)
+      elseif fc.cache and not fc.cache.verified then
+        preload(open)
+      else
+        open(data)
+      end
+    end)
+  end
+  return true
+end
+-- A reflash can keep the same UID. Revalidate the version before a
+-- snapshot, restore or write, without adding traffic to ordinary page opens.
+local function verifySession(nextStep)
+  readFirmware(function()
+    checkUID(function() checkState(nextStep) end)
+  end,true)
 end
 -- Only settings with independently reproducible round trips are included.
 -- Do not restore profiles, VTX, OSD or sliders as a side effect of this set.
@@ -1013,7 +1922,7 @@ local function snapshot(index,revision)
         if not ok then return sdFailure(err) end
         updateBackup()
         dialog("Backup verified",{"Aircraft  "..string.sub(fc.uid,17).."    /    "..fc.slot,
-          "PIDs, rates, filters and advanced PID",slotNames[index].." saved on the SD card."})
+          "PIDs, rates, filters and advanced PID",slotNames[index]..(demo.active and " saved until demo ends." or " saved on the SD card.")})
       end)
     end)
   end)
@@ -1022,6 +1931,20 @@ local function same(a,b)
   if not a or not b or #a~=#b then return false end
   for i=1,#a do if a[i]~=b[i] then return false end end
   return true
+end
+-- Render a locked copy only after checking the current UID and profiles.
+-- All drawing fields are decoded again so a draft cannot mutate the cache.
+local function preview(id)
+  local c=fc.cache
+  if not c or c.uid~=fc.uid or c.slot~=fc.slot or not c[id] then return end
+  local fields=pages[id].decode(c[id])
+  if not fields then return end
+  if id==1 then
+    local extra=c[8] and pages[8].decode(c[8])
+    if not extra then return end
+    for _,f in ipairs(extra) do fields[#fields+1]=f end
+  elseif id==6 and not knownBands(fields) then return end
+  ui.preview,ui.raw,ui.fields=true,c[id],remember(fields)
 end
 local function jobEntry(i,raw,fields)
   if changed(fields)==0 then return end
@@ -1043,24 +1966,61 @@ local function checkReadback(job,index)
     for _,j in ipairs(job) do if j.p.reboot then reboot=true end end
     if job[1].id==7 then
       fc.slot=afterSlot(job[1])
+      fc.cache={uid=fc.uid,slot=fc.slot,verified=true}
     end
     updateBackup()
+    if demo.active then
+      return dialog("Changes applied",{"Nova 5    /    "..fc.slot,
+        "Saved to the virtual aircraft only.","Exiting Demo clears all practice data."})
+    end
     dialog("Saved and checked",{"Aircraft  "..string.sub(fc.uid,17).."    /    "..fc.slot,
        "The FC returned the requested values.",
        reboot and "Power cycle the FC before use." or "Settings verified."})
     return
   end
   waitFor("Verifying "..item.p.name)
-  request(item.p.read,function(raw)
+  local function verified(raw)
     local fields,err=item.p.decode(raw)
     if not fields then return reject(err) end
+    if item.id==15 then
+      for i=33,#item.raw do
+        if raw[i]~=item.raw[i] then return reject("Receiver ID changed") end
+      end
+    end
     for i,f in ipairs(item.fields) do
-      if f.value~=f.start and (not fields[i] or fields[i].name~=f.name or fields[i].value~=f.value) then
+      if modified(f) and (not fields[i] or fields[i].name~=f.name or fields[i].value~=f.value
+          or fields[i].xy~=f.xy or (f.xy and raw[f.pos+1]~=item.bytes[3])) then
         return reject("Mismatch: "..f.name)
       end
     end
+    -- Symmetric commands must preserve the unedited bytes as well. Slider
+    -- writes recompute filter values. OSD, VTX and profile SETs are partial.
+    if item.id==16 then
+      local pos=item.fields[1].pos
+      if #raw~=#item.raw then return reject("Voltage meters changed") end
+      for i,v in ipairs(item.raw) do
+        if raw[i]~=(i==pos and item.bytes[2] or v) then return reject("Voltage meters changed") end
+      end
+    elseif item.id==1 or item.id==2 or item.id==4 or item.id==8 or item.id>=11 then
+      for i,v in ipairs(item.bytes) do
+        if raw[i]~=v then return reject("Unexpected "..item.p.name.." change") end
+      end
+    end
+    local c=fc.cache
+    if c then
+      -- A profile switch invalidates all tuning data. Changes to the
+      -- simplified sliders may also recompute PID and filter values.
+      if item.id==7 then fc.cache=nil
+      else
+        if item.id==3 then c[1],c[4],c[8]=nil,nil,nil
+        elseif item.id==1 or item.id==4 or item.id==8 then c[3]=nil end
+        c[item.id]=raw
+      end
+    end
     checkReadback(job,index+1)
-  end)
+  end
+  if item.id==7 then return checkState(verified,afterSlot(item)) end
+  request(item.p.read,verified)
 end
 local function apply(job,reviewed)
   if fc.lock then return reject("Writes locked. Check FC.") end
@@ -1074,15 +2034,22 @@ local function apply(job,reviewed)
           -- Exactly once per confirmed job, after all comparisons and safety
           -- checks. This also makes a restore reversible, even from Previous.
           if i==1 then
-            if not tele.recent then return reject("Flight status expired") end
+            if not recent(getTime()) then return reject("Flight status expired") end
             local ok,why=backup.protect(fc.uid,fc.version,fc.slot,before)
             before=nil
             if not ok then return sdFailure(why) end
+            -- The SD card can stall. In MSP-only mode get new evidence
+            -- after the backup, even if the previous sample still fits.
+            if fc.direct then
+              return checkUID(function() checkState(function()
+                request(item.p.write,function() sendNext(i+1) end,item.bytes)
+              end) end)
+            end
           end
           request(item.p.write,function() sendNext(i+1) end,item.bytes)
         else
           request(250,function()
-            fc.delay=getTime()+150
+            fc.delay=getTime()+(demo.active and 0 or 150)
             fc.next=function()
               checkUID(function() checkState(function() checkReadback(job,1) end,afterSlot(job[1])) end)
             end
@@ -1097,15 +2064,52 @@ local function apply(job,reviewed)
     if item then
       local function validate(raw)
         if item.id~=7 and not same(raw,item.raw) then return reject("Values changed. Reload page.") end
+        if item.id==6 then
+          local band=item.fields[1]
+          local expected=band.rows and band.rows[band.value]
+          if expected then
+            return request(137,function(row)
+              if not same(row,expected) then return reject("VTX table changed. Reload.") end
+              preflight(i+1)
+            end,nil,band.value)
+          end
+        end
+        if item.id==14 and item.bytes[8]==2 then
+          -- BOXGPSRESCUE must be active on this build and craft. Never
+          -- switch on GPS as a side effect of editing the loss procedure.
+          return request(119,function(ids)
+            local supported=false
+            for _,v in ipairs(ids) do if v==46 then supported=true end end
+            if not supported then return reject("GPS Rescue unavailable") end
+            request(135,function(rescue)
+              if not pages[11].check(rescue) then
+                return reject("Check GPS Rescue config")
+              end
+              preflight(i+1)
+            end)
+          end)
+        end
         if item.p.validate then
           return request(item.p.validate,function(v)
-            if v[1]~=1 or v[2]~=1 or v[3]~=1 then return reject("Manual tuning detected") end
+            -- MSP 145 reports PID, gyro, D-term. SET 141 recalculates
+            -- only enabled groups, so a manual group may be switched off.
+            if #v~=3 or v[1]>1 or v[2]>1 or v[3]>1 then return reject("Invalid tuning status") end
+            if (item.bytes[1]~=0 and v[1]~=1) or (item.bytes[36]~=0 and v[2]~=1)
+                or (item.bytes[18]~=0 and v[3]~=1) then return reject("Manual tuning detected") end
             preflight(i+1)
           end)
         end
         preflight(i+1)
       end
       if before[item.p.read] then return validate(before[item.p.read]) end
+      if item.id==7 then return checkState(validate) end
+      if item.id==16 and job[1].id~=13 then
+        -- A scale-only edit still depends on the voltage source in MSP 32.
+        return request(32,function(raw)
+          if not same(raw,ui.raw) or raw[6]~=1 then return reject("Battery source changed") end
+          request(item.p.read,validate)
+        end)
+      end
       return request(item.p.read,validate)
     end
     local pid,adv
@@ -1119,21 +2123,22 @@ local function apply(job,reviewed)
     sendNext(1)
   end
   waitFor("Preparing automatic backup")
-  checkUID(function()
-    checkState(function()
-      collect(group,function(records)
-        -- A restore review covers all four groups, including those that
-        -- happened to match when its comparison was drawn.
-        if reviewed then
-          for cmd,bytes in pairs(reviewed) do
-            if not same(records[cmd],bytes) then return reject("Values changed. Review again.") end
-          end
+  verifySession(function()
+    collect(group,function(records)
+      -- The restore review covers every group, even an unchanged one.
+      if reviewed then
+        for cmd,bytes in pairs(reviewed) do
+          if not same(records[cmd],bytes) then return reject("Values changed. Review again.") end
         end
-        before=records
-        preflight(1)
-      end)
+      end
+      before=records
+      preflight(1)
     end)
   end)
+end
+local function benchHint()
+  if demo.active then return "Practice only. No radio or SD writes." end
+  return fc.direct and "MSP only. Props off. Keep ARM off." or "Remove props. Keep ARM off."
 end
 local function review()
   local job={}
@@ -1149,6 +2154,8 @@ local function review()
     for i=1,9 do basic[i]=ui.fields[i] end
     for i=10,#ui.fields do adv[i-9]=ui.fields[i] end
     err=add(1,ui.raw,basic) or add(8,ui.adv,adv)
+  elseif id==13 and ui.fields[5] then
+    err=add(13,ui.raw,{table.unpack(ui.fields,1,4)}) or add(16,ui.meter,{ui.fields[5]})
   else err=add(id,ui.raw,ui.fields) end
   if id==1 and not err then
     local pid,adv=ui.raw,ui.adv
@@ -1162,22 +2169,37 @@ local function review()
     return alert("Check edits",{err or "Nothing changed.","No settings were sent.",
       "Review the highlighted edits and retry."},listing)
   end
-  local msg={"Remove props. Keep ARM off."}
-  if id==6 then msg[#msg+1]="Video may cut out immediately." end
+  local msg={benchHint()}
+  if id==13 then
+    if fc.battery and job[1].id==13 then msg[#msg+1]="Cells and capacity: profile "..fc.battery end
+    if job[#job].id==16 then
+      msg[#msg+1]="VBAT Scale affects all profiles."
+      msg[#msg+1]="Check voltage with a meter."
+    end
+  end
+  if (id==11 or id==12) and pages.api>=47 then
+    msg[#msg+1]="Shared autopilot values affect hold modes."
+  end
+  if demo.active then
+    if id==3 then msg[#msg+1]="Demo does not recalculate gains." end
+  elseif id==14 then msg[#msg+1]="Verify link loss behavior before flight."
+  elseif id==15 then msg[#msg+1]="Verify all stick inputs before flight."
+  elseif id==11 or id==12 then msg[#msg+1]="Verify Rescue settings before flight." end
+  if id==6 and not demo.active then msg[#msg+1]="Video may cut out immediately." end
   if id==3 then
-    msg[#msg+1]="Sliders recalculate PID and filters."
+    if not demo.active then msg[#msg+1]="Sliders recalculate PID and filters." end
     msg[#msg+1]="Slider positions are not backed up."
-  elseif id==5 or id==6 or id==7 then
+  elseif id==5 or id==6 or id==7 or id>=11 then
     msg[#msg+1]="Backup covers tuning values only."
   end
   summary(ui.fields,msg)
-  dialog("Save "..pages[id].name.."?",msg,function() apply(job) end,"Save to FC",listing)
+  dialog("Save "..pages[id].name.."?",msg,function() apply(job) end,demo.active and "Save in Demo" or "Save to FC",listing)
 end
 local function restore(index)
   local records,err=backup.load(fc.uid,fc.version,fc.slot,index)
   if not records then return reject(err) end
   collect(group,function(current)
-    local job,msg={},{"Remove props. Keep ARM off.","FC  "..string.sub(fc.uid,17).."    /    "..fc.slot}
+    local job,msg={},{benchHint(),"FC  "..string.sub(fc.uid,17).."    /    "..fc.slot}
     for _,id in ipairs(group) do
       local p=pages[id]
       local raw=current[p.read]
@@ -1186,6 +2208,10 @@ local function restore(index)
       local saved=p.decode(old)
       local edit=remember(p.decode(raw))
       if not saved or #saved~=#edit then return reject("Incompatible backup") end
+      if id==2 and saved[1].value~=edit[1].value then
+        edit=p.switch(raw,edit,saved[1].value)
+        if not edit then return reject("Incompatible rate type") end
+      end
       for k,f in ipairs(edit) do
         local goal=saved[k]
         if goal.name~=f.name or (f.locked and f.value~=goal.value) then return reject("Different "..f.name) end
@@ -1199,9 +2225,11 @@ local function restore(index)
         summary(edit,msg)
       end
     end
-    if #job==0 then return dialog("Already matched",{"No changes needed.","The FC matches "..slotNames[index].."."},nil,nil,showSlots) end
-    msg[#msg+1]="Current tuning will become Previous."
-    dialog("Restore "..slotNames[index].."?",msg,function() apply(job,current) end,"Restore",showSlots)
+    afterRead(function()
+      if #job==0 then return dialog("Already matched",{"No changes needed.","The FC matches "..slotNames[index].."."},nil,nil,showSlots) end
+      msg[#msg+1]="Current tuning will become Previous."
+      dialog("Restore "..slotNames[index].."?",msg,function() apply(job,current) end,"Restore",showSlots)
+    end)
   end)
 end
 function fc.chooseSlot(i)
@@ -1217,41 +2245,87 @@ function fc.chooseSlot(i)
       return dialog(slotNames[i].." is empty",{hint},nil,nil,showSlots)
     end
     waitFor("Checking aircraft")
-    return checkUID(function() checkState(function() restore(i) end) end)
+    return verifySession(function() restore(i) end)
   end
   if i<3 or i>5 then return end
   local replace=state~="empty"
   local lines={"Aircraft  "..string.sub(fc.uid,17).."    /    "..fc.slot,
     "PIDs, rates, filters and advanced PID",
-    replace and "This replaces the selected SD backup." or "Save current FC settings to this slot.",
+    demo.active and (replace and "Replace this demo backup." or "Temporary backup for this demo.")
+      or replace and "This replaces the selected SD backup." or "Save current FC settings to this slot.",
     "Original and Previous stay unchanged."}
   dialog((replace and "Replace " or "Save to ")..slotNames[i].."?",lines,function()
     waitFor("Checking aircraft")
-    checkUID(function() checkState(function() snapshot(i,s.rev[i]) end) end)
+    verifySession(function() snapshot(i,s.rev[i]) end)
   end,replace and "Replace" or "Back up",showSlots)
 end
 function fc.open(slot)
   local i=menu[slot][3]
-  focus=slot
+  if slot<=10 then focus=slot else ui.more=slot end
   if i==0 then return view("status") end
   if fc.lock then
     return alert("Settings locked",{"A previous write could not be verified.",
       "Check the FC in Configurator.","Close this tool before trying again."})
   end
+  if not tele.safe then
+    if not fc.cold or fc.blocked or tele.state~="NO FM" or tele.seenFM then
+      if tele.state=="NO FM" and tele.seenFM then
+        return dialog("Flight mode expired",{"Settings locked. No request sent.",
+          "Check the FM sensor in Telemetry.",
+          "Wait for fresh disarmed data."})
+      end
+      return dialog(tele.state=="DISARMED" and "Checking flight mode" or "Aircraft offline",
+        {"Connect the aircraft to open "..title[slot]..".",
+        "Check receiver power and the CRSF link.",
+        "Status shows the connection details.",
+        "Hold ENT for themes and your logo."})
+    end
+    fc.attempted,fc.direct=true,{}
+  end
   ui.pageId=i
-  local function openReady()
+  local function openReady(statusData)
     if i==9 or i==10 then
+      ui.opening=nil
       ui.slots={restore=i==10}
       return showSlots()
     end
     local p=pages[i]
+    ui.opening=true
     waitFor("Reading "..p.name)
-    request(p.read,function(data)
+    preview(i)
+    local function loaded(data)
       local fields,err=p.decode(data)
       if not fields or #fields==0 then return reject(err or "Page unavailable") end
       local function ready()
-        ui.raw,ui.fields,ui.index,ui.first=data,remember(fields),1,1
-        listing()
+        afterRead(function()
+          local c=fc.cache
+          if c and c.uid==fc.uid and c.slot==fc.slot then
+            if not same(c[i],data) then c[i]=data end
+            if i==1 and not same(c[8],ui.adv) then c[8]=ui.adv end
+          end
+          ui.preview,ui.groups,ui.targets,ui.opening=nil,nil,nil,nil
+          ui.raw,ui.fields,ui.index,ui.first=data,remember(fields),1,1
+          listing()
+        end)
+      end
+      if i==6 then
+        if not knownBands(fields) then return readBands(fields,ready) end
+        local f=fields[1]
+        return request(137,function(row)
+          if same(row,f.rows[f.value]) then return ready() end
+          fc.cache.bands=nil
+          readBands(fields,ready,row)
+        end,nil,f.value)
+      end
+      if i==13 and data[6]==1 then
+        -- Optional ADC calibration only on Battery. An unsupported meter
+        -- never blocks the four independent battery profile settings.
+        fc.optional=56
+        return request(56,function(raw)
+          local extra=raw and pages[16].decode(raw)
+          if extra then ui.meter,fields[5]=raw,extra[1] end
+          ready()
+        end)
       end
       if i~=1 then return ready() end
       -- The FC keeps FF and D min in PID_ADVANCED, separate from P/I/D.
@@ -1262,29 +2336,153 @@ function fc.open(slot)
         for k=1,#extra do fields[#fields+1]=extra[k] end
         ready()
       end)
-    end)
+    end
+    -- The validated STATUS_EX already contains both active profiles.
+    if i==7 then return loaded(statusData) end
+    request(p.read,loaded)
   end
   if fc.ready then
+    fc.readOnly=openReady
     waitFor("Checking aircraft")
-    checkUID(function() checkState(openReady) end)
+    local c=fc.cache
+    ui.opening=c and c.verified and c.uid==fc.uid and c.slot==fc.slot
+    validateEntry(openReady,ui.opening)
   else identify(openReady) end
 end
-function fc.reset()
-  bus.reset()
+function fc.reset(keepReply)
+  bus.reset(keepReply)
+  ui.more=nil
+  fc.cache,fc.optional,fc.failsafe=nil,nil,nil
+  fc.singleReads=nil
+  fc.direct=nil
   if fc.writing then fc.uncertain,fc.lock=true,true end
   fc.ready,fc.pending,fc.next,fc.writing,fc.delay=false,nil,nil,nil,nil
-  fc.uid,fc.slot=nil,nil
+  fc.uid,fc.slot,fc.version,fc.battery=nil,nil,nil,nil
+  fc.pidCount,fc.rateCount,fc.batteryCount=nil,nil,nil
   backupText="--"
   home()
 end
+-- A demo session owns its draft, appearance and simulated backups. Clear
+-- its continuations before reconnecting the real transport on exit.
+function fc.launchDemo(a)
+  if demo.active or fc.writing or fc.lock or fc.uncertain or fc.inFlight then
+    return alert("Demo unavailable",{"Finish the current FC check first."})
+  end
+  local selected,mark=a.style,a.letter
+  fc.reset()
+  demo.start()
+  demo.style,demo.letter,demo.api=style,letter,pages.api
+  demo.linked=sensors.state~="NO LINK"
+  style,letter,palettes=selected,mark,{}
+  bus,backup=demo.bus,demo.backup
+  tele={state="DISARMED",safe=true,recent=true,hasFM=true,fm="AIR*",mode="AIR",
+    v=16.4,lq=99,rssi=-58,mw=100,amps=1.2,mah=47,alt=0,sats=14,speed=0}
+  fc.cold,fc.attempted,fc.linkSince=nil,nil,nil
+  ui.craftName,focus="Nova 5",1
+  identify(home)
+end
+function fc.stopDemo()
+  if not demo.active then return end
+  fc.writing=nil
+  fc.reset()
+  style,letter,pages.api,palettes=demo.style,demo.letter,demo.api,{}
+  demo.stop()
+  bus,backup,tele=radioBus,radioBackup,sensors
+  fc.cold,fc.attempted,fc.linkSince=true,nil,nil
+  fc.lock,fc.uncertain,fc.guard,fc.blocked,fc.inFlight=nil,nil,nil,nil,nil
+  ui.craftName,ui.held,focus=unnamed,nil,1
+end
+function fc.leaveDemo()
+  if not demo.active then return end
+  local fromDesign=ui.view=="design"
+  dialog("Exit Demo?",{"Nova 5   /   Virtual aircraft",
+    "Demo settings and backups will be cleared.",
+    "Your aircraft and SD backups stay unchanged."},fc.stopDemo,"Exit Demo",
+    fromDesign and function() ui.dialog=nil view("design") end or home)
+end
+-- Start one GET in the same frame as the input or preceding response.
+-- Never push a SET early or drain a second response in this frame.
+function fc.startRead()
+  if not fc.pending or fc.writing or fc.delay then return end
+  local failed,_,why=bus.tick(getTime())
+  if failed then return reject(why or "Unexpected reply") end
+  if fc.direct and (fc.pending==150 or fc.pending==230) then fc.direct.started=bus.sentAt() end
+end
+local function flightLock()
+  fc.cold=nil
+  if ui.view~="flight" then
+    fc.reset()
+    view("flight")
+  end
+end
 function fc.tick(now)
-  if tele.state=="NO LINK" or tele.state=="NO FM" or tele.state=="UNKNOWN" then
+  local state=tele.state
+  local d=fc.direct
+  if state=="NO LINK" then
+    fc.attempted,fc.linkSince=nil,nil
+    ui.craftName=unnamed
+    -- A lost radio link ends the session even on a quick battery swap.
+    -- Never treat a known flight, failsafe or uncertain write as bench use.
+    if fc.inFlight or fc.lock or fc.uncertain or fc.blocked or fc.writing then
+      return flightLock()
+    end
+    if not fc.cold or d or fc.ready or fc.pending or (ui.dialog and ui.dialog.fcCheck) then
+      fc.cold,focus=true,1
+      fc.reset()
+    end
+    return
+  end
+  if state=="ARMED" or state=="FAILSAFE" or state=="UNKNOWN" or fc.blocked then fc.inFlight=true
+  elseif tele.safe then fc.inFlight=nil end
+  if not d and (state=="NO FM" and not fc.ready or state=="UNKNOWN") then
     ui.craftName=unnamed
   end
-  if fc.blocked and now-fc.blocked>=250 then fc.blocked=nil end
-  if not tele.safe or fc.blocked then
-    if ui.view~="flight" then fc.reset() view("flight") end
-    return
+  if fc.blocked and now-fc.blocked>=250 then fc.blocked,fc.guard=nil,nil end
+  if fc.blocked or state=="ARMED" or state=="FAILSAFE" or state=="UNKNOWN" then
+    return flightLock()
+  end
+  if tele.extended and fc.version and pages.api==46 then return flightLock() end
+  if d then
+    if state~="NO FM" or tele.seenFM then return flightLock() end
+    if d.sending and not recent(now) then return reject("Flight status expired") end
+    if d.done then return end
+    if d.valid and ui.view~="busy" then
+      if now<d.checked then return reject("Clock changed") end
+      -- Even a poll waiting in the TX queue cannot extend the idle limit.
+      if now-d.checked>135 then
+        if not fc.reconnect() then reject("No fresh arm status") end
+        return
+      end
+      if not fc.pending and now-d.checked>=50 then
+        checkState(function()
+          local resume=d.after
+          d.poll,d.after=nil,nil
+          if resume then resume() end
+        end)
+        d.poll=true
+      end
+    end
+  elseif fc.cold then
+    -- The first home is local. Do not interrupt a logo/theme edit or a
+    -- local message when the aircraft connects in the background.
+    if state=="NO FM" and not tele.hasFM and not tele.seenFM and not fc.attempted
+        and not fc.ready and not fc.inFlight and not fc.lock and not fc.uncertain then
+      fc.linkSince=fc.linkSince or now
+      if ui.view=="home" and now-fc.linkSince>=50 then
+        fc.attempted,fc.direct=true,{}
+        identify(home)
+        return fc.startRead()
+      end
+      return
+    end
+    fc.linkSince=nil
+    if not tele.safe or ui.view~="home" then return end
+    fc.cold=nil
+    focus=1
+    identify(home)
+    return fc.startRead()
+  elseif not tele.safe then
+    return flightLock()
   end
   if ui.view=="flight" then
     focus=1
@@ -1293,33 +2491,77 @@ function fc.tick(now)
       return alert("Interrupted write",{"FC settings may be partially changed.",
         "Check in Configurator before use.","Writes locked until this tool closes."})
     end
-    return identify(home)
+    identify(home)
+    return fc.startRead()
   end
-  if fc.writing and not tele.recent then return reject("Flight status expired") end
+  if not d and fc.writing and not tele.recent then return reject("Flight status expired") end
   if fc.delay then
     if now>=fc.delay then
       local done=fc.next
       fc.delay,fc.next=nil,nil
       done()
+      fc.startRead()
     end
     return
   end
-  local cmd,data,err=bus.tick(now)
+  local cmd,data,err,old,late=bus.tick(now)
+  if fc.recovering and late and (old==150 or old==230) then
+    if old==230 then
+      if late[1]~=12 or late[14]~=#late-14 then return reject("Invalid combined reply") end
+      if not matchesUID({table.unpack(late,2,13)}) then return end
+      late={table.unpack(late,15)}
+    end
+    if not pages.status(late) then return reject("Invalid flight status") end
+    local why=unsafe(late)
+    if why then
+      fc.blocked,fc.guard=now,why
+      return flightLock()
+    end
+  end
+  if d and (fc.pending==150 or fc.pending==230) and not d.started then d.started=bus.sentAt() end
+  -- Process any arriving ARM or FAILSAFE indication first, including late
+  -- replies. If still waiting, drain the old GET before the new UID check.
+  if not cmd and d and d.started and now-d.started>75 and (d.poll or fc.readOnly)
+      and not fc.recovering then
+    if not fc.reconnect() then reject("No fresh arm status") end
+    return
+  end
   if cmd then
     local cb=fc.next
-    -- A missing display name never substitutes for a required identity or safety check.
-    if (not data and cmd~=MSP_NAME) or cmd~=fc.pending or not cb then return reject(err or "Unexpected reply") end
-    fc.next,fc.pending=nil,nil
+    -- Only speculative page reads may fail independently. The live page,
+    -- identity checks, STATUS_EX and every write still require a reply.
+    local optional=cmd==fc.optional or cmd==MSP_NAME or cmd==137 or cmd==230 and err=="FC rejected"
+    if cmd==230 and not data then fc.singleReads=true end
+    fc.optional=nil
+    if not data and cmd==fc.pending and (err=="MSP timeout" or err=="Incomplete MSP reply")
+        and (cmd==150 or cmd==230 or cmd==160 or not fc.ready and
+          (cmd==1 or cmd==2 or cmd==3 or cmd==119))
+        and fc.reconnect() then return end
+    if not data and err=="FC rejected" and ui.pageId and ui.pageId>=11
+        and cmd==fc.pending and cmd==pages[ui.pageId].read and not fc.writing and ui.opening then
+      fc.next,fc.pending,ui.opening,ui.preview=nil,nil,nil,nil
+      if d then d.done=true end
+      return alert("Feature unavailable",{pages[ui.pageId].name.." not supported",
+        VERSION.."   /   MSP "..cmd,"No settings sent.","Check the FC firmware options."})
+    end
+    if (not data and not optional) or cmd~=fc.pending or not cb then return reject(err or "Unexpected reply") end
+    if d then d.sending=nil end
+    fc.next,fc.pending,fc.reply=nil,nil,cmd
     cb(data)
-    if fc.blocked then fc.reset() view("flight") end
+    fc.reply=nil
+    if d and ui.view=="dialog" and not ui.dialog.go and ui.dialog.back==home then
+      d.done=true
+    end
+    if fc.blocked then return flightLock() end
+    fc.startRead()
   end
 end
 
--- Betaflight 4.5.1 fc/rc.c, apply*Rates and processRcCommand.
+-- Betaflight fc/rc.c, apply*Rates and processRcCommand (API 1.46-1.49).
 -- x is the magnitude of stick deflection AFTER deadband. The graph represents
 -- the commanded rate before smoothing, not measured aircraft motion.
 local function angularRate(fields,raw,axis,x)
-  if type(fields)~="table" or type(raw)~="table" or #raw~=23
+  if type(fields)~="table" or type(raw)~="table" or (#raw~=23 and #raw~=24)
       or (axis~=1 and axis~=2 and axis~=3) or type(x)~="number"
       or not (x>=0 and x<=1) then return nil end
 
@@ -1357,6 +2599,57 @@ local function angularRate(fields,raw,axis,x)
   return math.min(limit,speed)
 end
 
+-- Normalized throttle after stick calibration, before mixer corrections.
+-- Rebuild the FC's lookup table only when its inputs change. The graph
+-- assumes the RPM limiter is inactive (flight/mixer.c, applyThrottleLimit).
+local throttlePoints={}
+local function throttleCurve(fields,raw,x)
+  if type(fields)~="table" or type(raw)~="table" or (#raw~=23 and #raw~=24)
+      or type(x)~="number" or not (x>=0 and x<=1) then return nil end
+  local modern=#raw==24
+  if #fields~=(modern and 15 or 14) then return nil end
+  local floating=modern and pages.api>=49
+  local mid,expo=fields[11].value,fields[12].value
+  local hover=modern and fields[15].value or nil
+  local steps=modern and 11 or 10
+  local lut=throttlePoints
+  local floor=math.floor
+  if lut.mid~=mid or lut.expo~=expo or lut.hover~=hover or lut.floating~=floating then
+    lut.mid,lut.expo,lut.hover,lut.floating=mid,expo,hover,floating
+    for i=0,steps do
+      if modern then
+        -- Both quadratic Bezier segments place the control point exactly
+        -- halfway along x, so their parameter is linear in stick position.
+        local u,m,h,e=i/steps,mid/100,hover/100,expo/100
+        local y
+        if u<=m then
+          local t=m>0 and u/m or 0
+          y=h*t*(1+e*(1-t))
+        else
+          local t=(u-m)/(1-m)
+          y=h+(1-h)*t*(1-e*(1-t))
+        end
+        lut[i]=floating and y or floor(1000*y+0.5)
+      else
+        -- API 1.46 uses integer arithmetic, truncating toward zero.
+        local d=10*i-mid
+        local width=d>0 and 100-mid or d<0 and mid or 1
+        local delta=d*(100-expo+floor(expo*d*d/(width*width)))/10
+        lut[i]=10*mid+(delta<0 and math.ceil(delta) or floor(delta))
+      end
+    end
+  end
+  local unit=floating and 1 or 1000
+  local scaled=(floating and x or floor(x*unit+0.5))*steps
+  local i=math.min(steps-1,floor(scaled/unit))
+  local delta=(scaled-i*unit)*(lut[i+1]-lut[i])/unit
+  local value=(lut[i]+(floating and delta or floor(delta)))/unit
+  local mode,limit=fields[13].value,fields[14].value/100
+  if mode==1 then value=value*limit
+  elseif mode==2 then value=math.min(value,limit) end
+  return value
+end
+
 -- Shared visual language for focus, editing, review and passive instruments.
 local colors={
   {0x0B101A,0x182332,0xF4F8FF,0x45E6CD,0x68B7FF,0x072730},
@@ -1387,6 +2680,23 @@ local function num(n,fmt)
 end
 
 local desk={}
+-- Keep the page number and chevron together at the edge we travel toward.
+function desk.pager(back,note,ink,muted,chevron)
+  local mini=compactLCD
+  local x=mini and 8 or 12
+  local cy=mini and (back and 223 or 219) or (back and 298 or 289)
+  local span,stroke=mini and 10 or 15,mini and 4 or 6
+  local tip=back and x+3 or mini and 308 or style==11 and 452 or 461
+  for k=0,span do
+    local px=tip+(back and k or -k)
+    box(px,cy-k-stroke/2,stroke,stroke,chevron)
+    if k>0 then box(px,cy+k-stroke/2,stroke,stroke,chevron) end
+  end
+  local tx=back and x+(mini and 26 or 37) or mini and 225 or style==11 and 320 or 328
+  label(tx,cy-(mini and (note and 15 or 9) or (note and 23 or 15)),
+      back and "PAGE 2/2" or "PAGE 1/2",ink,mini and bold or mid)
+  if note then label(tx,cy+(mini and 2 or 4),note,muted,small) end
+end
 -- One focus model feeds the rotary encoder, touch targets and the detail editor.
 do
   local function group(name,kind,ids)
@@ -1401,7 +2711,8 @@ do
       group("TPA","sliders",{21,22,23})
     elseif id==2 then
       group("Response","rates",{2,3,4,5,6,7,8,9,10})
-      group("Throttle","throttle",{11,12,13,14})
+      group("Throttle","throttle",ui.fields[15] and {11,12,13,14,15} or {11,12,13,14})
+      group("Rate type","rtype",{1})
     elseif id==3 then
       group("Gains","sliders",{1,2,5,6,4})
       group("Balance","sliders",{3,7,8,9})
@@ -1427,7 +2738,24 @@ do
         group("Visibility","osd",ids)
       end
     elseif id==6 then group("Video","vtx",{1,2,3,4})
-    elseif id==7 then group("Profiles","profiles",{1,2}) end
+    elseif id==7 then group("Profiles","profiles",{1,2})
+    elseif id==11 then
+      group("Return","sliders",{1,2,3,4,5})
+      group("Approach","sliders",{6,7,8,9})
+      group("Throttle","sliders",{10,11,12})
+      group("Read only","sliders",{13,14})
+    elseif id==12 then
+      group(pages.api>=47 and "Altitude" or "Throttle","sliders",{1,2,3})
+      group(pages.api>=48 and "Position" or "Velocity","sliders",ui.fields[7] and {4,5,6,7} or {4,5,6})
+    elseif id==13 then group(fc.battery and "Battery profile "..fc.battery or "Per cell","sliders",
+      ui.fields[5] and {1,2,3,4,5} or {1,2,3,4})
+    elseif id==14 then
+      group("Stage 2","sliders",{1,2,3,4})
+      group("Landing","sliders",{5,6})
+    elseif id==15 then
+      group("Sticks","sliders",{1,2,3,4})
+      group("Smoothing","sliders",{5,6,7,8})
+    end
     ui.index=ui.groups[1].ids[1]
   end
   function desk.page(dir)
@@ -1458,6 +2786,134 @@ do
   end
 end
 
+-- Draw SD anchors, not text widths. The inset marks the valid range for
+-- multi-cell elements. The active axis is shared by keys and touch.
+function desk.position()
+  local p,f=ui.pos,ui.fields[ui.index]
+  local mini=compactLCD
+  local left,top,cell=mini and 7 or 10,mini and 40 or 60,mini and 8 or 11
+  local w,h=30*cell,p.rows*cell
+  local _,profile=pages.osdProfiles(ui.raw)
+  local function button(x,y,bw,bh,s,active)
+    panel(x,y,bw,bh,math.min(radius,7),active and accent or card)
+    centered(x+floor(bw/2),y+floor((bh-(mini and 18 or 20))/2),s,active and on or fg,bold)
+  end
+  lcd.clear(rgb(bg))
+  label(left,mini and 6 or 11,"Move  /  "..f.name,fg,mini and bold or mid)
+  local system=ui.raw[2]==1 and "PAL" or ui.raw[2]==2 and "NTSC" or "AUTO"
+  right(mini and 313 or 470,mini and 9 or 18,(demo.active and "DEMO" or system).."   30 x "..p.rows,second,small)
+  box(left,top,w,h,card)
+  if p.lo>0 or p.hi<29 then
+    box(left,top,w,h,blend(bg,card,.24))
+    box(left+p.lo*cell,top,(p.hi-p.lo+1)*cell,(p.bottom+1)*cell,card)
+  end
+  local soft=blend(card,fg,.09)
+  for i=0,30 do box(left+i*cell,top,1,h,i%5==0 and edge or soft) end
+  for i=0,p.rows do box(left,top+i*cell,w,1,i%5==0 and edge or soft) end
+  for i,item in ipairs(ui.fields) do
+    local x,y=pages[5].coord(item.xy)
+    if i~=ui.index and x<30 and y<p.rows and floor(item.value/2^(profile-1))%2==1 then
+      box(left+x*cell+2,top+y*cell+2,cell-3,cell-3,sub)
+    end
+  end
+  if p.x<30 and p.y<p.rows then
+    local x,y=left+p.x*cell,top+p.y*cell
+    local shade=blend(card,accent,.35)
+    box(left,y+floor(cell/2),w,1,shade)
+    box(x+floor(cell/2),top,1,h,shade)
+    box(x,y,cell+1,cell+1,accent)
+    box(x+3,y+3,cell-5,cell-5,on)
+  end
+  if mini then
+    button(254,40,60,37,"X "..p.x,p.axis==1)
+    button(254,84,60,37,"Y "..p.y,p.axis==2)
+    label(8,178,"Return Orig  "..xyText(f.startXY),second,bold)
+    right(312,178,"PAGE  X / Y",fg,bold)
+    box(7,205,306,1,edge)
+    label(8,213,"RTN  Cancel",sub,small)
+    centered(160,213,"Wheel  Move",sub,small)
+    right(312,213,"ENT  Done",accent,small)
+  else
+    button(350,60,120,48,"X     "..p.x,p.axis==1)
+    button(350,114,120,48,"Y     "..p.y,p.axis==2)
+    button(350,168,55,52,"-",false)
+    button(413,168,57,52,"+",false)
+    label(10,241,"Tap or drag an anchor",sub,small)
+    right(470,241,"PAGE   X / Y",second,small)
+    button(10,267,118,45,"Cancel",false)
+    button(136,267,208,45,"Return Orig   "..xyText(f.startXY),false)
+    button(352,267,118,45,"Done",true)
+  end
+end
+
+-- Page two has its own focus. Never remap the ten home tiles or their
+-- theme-specific hit boxes while a finger is moving across the screen.
+do
+  local function symbol(i,x,y,c,b)
+    if i==11 then
+      dot(x,y-3,10,c) dot(x,y-3,7,b) dot(x,y-3,3,c)
+      for j=0,6 do box(x-6+j,y+5+j,13-2*j,1,c) end
+      box(x-7,y+14,15,2,c)
+    elseif i==12 then
+      for j=-1,1 do
+        local xx=x+j*9
+        box(xx-1,y-11,2,24,c)
+        dot(xx,y+(j==0 and -6 or j==1 and 2 or 6),4,c)
+      end
+    elseif i==13 then
+      box(x-14,y-8,26,17,c) box(x-12,y-6,22,13,b)
+      box(x+12,y-3,3,7,c)
+      for j=0,2 do box(x-10+6*j,y-4,4,9,c) end
+    elseif i==14 then
+      box(x-11,y-11,23,15,c)
+      for j=0,9 do box(x-10+j,y+4+j,21-2*j,1,c) end
+      box(x-1,y-7,3,8,b) dot(x,y+5,2,b)
+    else
+      for j=0,3 do box(x-13+7*j,y+6-j*6,4,5+j*6,c) end
+    end
+  end
+  function desk.more()
+    local mini=compactLCD
+    local w,h=mini and 320 or 480,mini and 240 or 320
+    local pad,gap=mini and 6 or 10,mini and 8 or 12
+    local tw=(w-2*pad-gap)/2
+    local th=mini and 50 or 65
+    local top=mini and 41 or 58
+    lcd.clear(rgb(bg))
+    if not mini then
+      panel(10,8,80,39,radius,card)
+      centered(50,17,"< Home",fg,bold)
+    end
+    label(mini and 8 or 103,mini and 7 or 13,"More settings",fg,mid)
+    right(w-pad,mini and 11 or 17,fc.badge(),accent,bold)
+    box(pad,top-9,w-2*pad,1,edge)
+    ui.moreHits={}
+    for i=11,#menu do
+      local x=pad+(i-11)%2*(tw+gap)
+      local y=top+floor((i-11)/2)*(th+(mini and 5 or 8))
+      local width=(i==#menu and (i-11)%2==0) and w-2*pad or tw
+      local active=ui.more==i
+      local c,t,a=active and accent or card,active and on or fg,active and on or second
+      panel(x,y,width,th,radius,c)
+      ui.moreHits[i]={x,y,width,th}
+      if mini then
+        symbol(i,x+21,y+24,a,c)
+        label(x+43,y+5,title[i],t,bold)
+        label(x+43,y+26,fit(menu[i][2],width-47,small),a,small)
+      else
+        local face=blend(c,a,.11)
+        panel(x+12,y+10,44,44,radius,face)
+        symbol(i,x+34,y+32,a,face)
+        label(x+68,y+5,title[i],t,mid)
+        label(x+69,y+37,menu[i][2],active and on or sub,small)
+      end
+    end
+    box(pad,h-(mini and 33 or 43),w-2*pad,1,edge)
+    desk.pager(true,nil,fg,sub,accent)
+    right(w-pad-3,h-(mini and 23 or 30),mini and "RTN  Home" or "Swipe for home",sub,small)
+  end
+end
+
 -- Appearance only touches the radio SD card. It never enters the MSP queue.
 local design={}
 do
@@ -1476,6 +2932,10 @@ do
     end
   end
   local function save(a)
+    if demo.active then
+      style,letter,palettes=a.style,a.letter,{}
+      return home()
+    end
     local r=mkdir("/ACRO")
     local f=(r==0 or r==8) and io.open(path,"w")
     if f then
@@ -1490,7 +2950,7 @@ do
     alert("SD card error",{"The theme could not be saved.","Check the SD card and free space."})
   end
   function design.start()
-    ui.appearance={style=style,letter=letter,index=1}
+    ui.appearance={style=style,letter=letter,index=1,browse=true}
     view("design")
   end
   local function modify(a,index,delta)
@@ -1502,29 +2962,36 @@ do
     end
     dirty=true
   end
-  function design.input(back,enter,scroll,page,pressed,x,y,reset)
+  function design.input(back,enter,scroll,page,pressed,x,y,reset,swipe)
     local a=ui.appearance
     if pressed(10,9,77,39) or pressed(10,267,152,44) then return home() end
     if back then
       if a.edit then a.style,a.letter,a.edit=a.oldStyle,a.oldLetter,nil dirty=true
       else home() end
+    elseif pressed(315,7,155,42) or enter and a.index==7 then
+      if demo.active then return fc.leaveDemo() end
+      return fc.launchDemo(a)
     elseif pressed(318,267,152,44) or enter and a.index==6 then save(a)
     elseif reset or pressed(170,267,140,44) then
-      a.style,a.letter,a.index,a.edit=11,"ACRO",1,nil dirty=true
+      a.style,a.letter,a.index,a.edit,a.browse=THEME,LOGO,1,nil,nil dirty=true
     elseif scroll~=0 then
-      if a.edit then modify(a,a.index,scroll)
-      else a.index=(a.index-1+scroll)%6+1 dirty=true end
+      if a.browse or a.edit then modify(a,a.index,scroll)
+      else a.index=(a.index-1+scroll)%7+1 dirty=true end
+    elseif enter and a.browse then
+      a.browse=nil dirty=true
     elseif enter then
       a.oldStyle,a.oldLetter,a.edit=a.style,a.letter,not a.edit dirty=true
+    elseif pressed(10,120,460,46) or (swipe and swipe.startX and swipe.startY and swipe.x
+        and swipe.startY>=120 and swipe.startY<166 and swipe.startX>=10 and swipe.startX<470) then
+      local n=math.max(1,math.min(14,1+floor(((swipe and swipe.x or x)-10)/33)))
+      if a.style~=n or a.index~=1 or a.edit or a.browse then
+        a.index,a.edit,a.browse,a.style=1,nil,nil,n dirty=true
+      end
     elseif page~=0 then modify(a,1,page)
-    elseif pressed(311,66,70,56) or pressed(397,66,73,56) then
-      a.index,a.edit=1,nil modify(a,1,x<387 and -1 or 1)
-    elseif pressed(10,133,460,30) then
-      a.index,a.edit=1,nil a.style=math.min(14,1+floor((x-10)/33)) dirty=true
     elseif pressed(10,185,460,59) then
       local i=floor((x-10)/116)
       local dx=(x-10)%116
-      a.index,a.edit=i+2,nil
+      a.index,a.edit,a.browse=i+2,nil,nil
       if dx<40 or dx>69 and dx<109 then modify(a,a.index,dx<40 and -1 or 1) end
       dirty=true
     end
@@ -1571,15 +3038,15 @@ art = {
 }
 
 local function homeHeader()
-  return ui.craftName,num(tele.v,"%.1f").." V",num(tele.lq).."%",
-    fc.ready and "DISARMED" or "NOT READY",string.format("%02d/14",style),backupText
+  return fc.cold and not fc.ready and "Hold ENT: Style" or ui.craftName,num(tele.v,"%.1f").." V",num(tele.lq).."%",
+    fc.badge(),string.format("%02d/14",style),fc.notice(),true
 end
 
 -- All drawing coordinates are native PA01 pixels. Wheel order follows the
 -- reading order of each grid. No on-screen touch controls are required.
 local names={"Status","Profiles","Rates","Tuning","VTX","OSD","PIDs","Filters","Back up","Restore"}
 local marks={"gauge","profiles","rates","tuning","vtx","osd","pid","filter"}
-local homeName,homeVolts,homeQuality,homeState,homeTag,homeBackup
+local homeName,homeVolts,homeQuality,homeState,homeTag,homeBackup,homeHint
 local function icon(i,x,y,c,t)
   if i==1 then gauge(x+12,y+13,10,t) else glyph(marks[i],x,y,c,t) end
 end
@@ -1619,10 +3086,13 @@ local function frame()
 end
 local function footer()
   box(8,198,304,1,edge)
-  label(9,203,"SD BACKUPS",sub,tiny)
-  label(9,216,homeBackup,fg,bold)
+  if homeHint then desk.pager(false,homeBackup,fg,sub,accent)
+  else
+    label(9,203,"SD BACKUPS",sub,tiny)
+    label(9,216,homeBackup,fg,bold)
+  end
   for i=9,10 do
-    local x=108+(i-9)*104
+    local x=(homeHint and 8 or 108)+(i-9)*104
     local hot=focus==i
     local c=hot and accent or card
     local ink=hot and on or i==9 and accent or fg
@@ -1969,7 +3439,7 @@ render[14]=function()
 end
 local function homeScreen()
   pick()
-  homeName,homeVolts,homeQuality,homeState,homeTag,homeBackup=homeHeader()
+  homeName,homeVolts,homeQuality,homeState,homeTag,homeBackup,homeHint=homeHeader()
   lcd.clear(rgb(bg))
   render[style]()
   footer()
@@ -1984,7 +3454,8 @@ do
     pick()
     lcd.clear(rgb(bg))
     label(10,4,"Appearance",fg,mid)
-    right(309,10,"SD CARD",second,small)
+    panel(192,4,119,25,6,a.index==7 and accent or card)
+    centered(251,8,demo.active and "Exit Demo" or "Start Demo",a.index==7 and on or fg,bold)
     panel(9,34,302,57,7,card)
     brand(17,43,card,accent,second)
     local hot=a.index==1
@@ -1992,16 +3463,19 @@ do
     label(69,57,names[style],hot and accent or fg,mid)
     if hot then
       box(9,41,3,43,accent)
-      right(300,54,a.edit and "<  >" or "ENT",accent,bold)
+      local browse=a.browse or a.edit
+      right(300,42,browse and "Wheel  Preview" or "ENT  Browse",accent,small)
+      right(300,63,browse and "ENT  Done" or "Wheel  Move",sub,small)
     end
     for i,c in ipairs(colors) do
       local x=7+(i-1)*22
-      if style==i then panel(x,96,20,19,3,fg) end
-      panel(x+2,98,16,15,2,c[1])
-      box(x+5,102,10,7,c[4])
+      if style==i then panel(x,95,20,24,3,fg) end
+      panel(x+2,97,16,20,2,c[1])
+      box(x+4,100,12,14,c[4])
+      if style==i then line(x+6,107,x+9,110,c[6]) line(x+9,110,x+14,104,c[6]) end
     end
     label(10,122,"LOGO",sub,small)
-    right(309,122,a.edit and "Turn to change   /   ENT to finish" or "Hold ENT   Default",second,small)
+    right(309,122,a.edit and a.index>1 and "Turn to change   /   ENT to finish" or "Hold ENT   Default",second,small)
     for i=1,4 do
       local x,selected=9+(i-1)*77,a.index==i+1
       panel(x,142,71,45,6,selected and accent or card)
@@ -2010,7 +3484,7 @@ do
     end
     label(10,205,a.edit and "RTN   Undo" or "RTN   Cancel",sub,bold)
     panel(163,196,148,35,7,a.index==6 and accent or card)
-    centered(237,204,"Save",a.index==6 and on or fg,bold)
+    centered(237,204,demo.active and "Apply in Demo" or "Save",a.index==6 and on or fg,bold)
     style,letter=savedStyle,savedLetter
   end
 end
@@ -2061,6 +3535,10 @@ do
     elseif style==10 then
       for i=0,13 do box(151+i*4,1,1,i%4==0 and 10 or 5,accent) end
     else box(0,33,320,2,accent) end
+    if demo.active then
+      panel(151,5,52,25,4,0x131D29)
+      centered(177,10,"DEMO",0xFFFFFF,small)
+    end
     if which then icon(which,7,5,c,t) end
     textIn(which and 38 or 10,0,which and 110 or 138,35,titleText,t,mid)
     textIn(211,0,100,35,caption,style==12 and bg or t,bold,1)
@@ -2074,7 +3552,7 @@ do
   local function hot(i) return not ui.review and ui.index==i end
   local function clean(f,v)
     local s=valueText(f,v)
-    if f.unit then s=string.sub(s,1,-#f.unit-2) end
+    if f.unit and s~="Auto" then s=string.sub(s,1,-#f.unit-2) end
     return s
   end
   local function tile(i,x,y,w,h)
@@ -2082,14 +3560,14 @@ do
     local b,c=active and accent or card,active and on or fg
     panel(x,y,w,h,math.min(6,radius),b)
     local f=ui.fields[i]
-    if f.value~=f.start then box(x,y+4,3,h-8,active and on or accent) end
+    if modified(f) then box(x,y+4,3,h-8,active and on or accent) end
     return b,c
   end
   local function matrix(g)
     local pid=g.kind=="pid"
     local n=pid and 5 or 3
     local t=ui.fields[1].value
-    local terms=pid and {"P","I","D max","D min","FF"}
+    local terms=pid and (pages.api>=47 and {"P","I","D","D max","FF"} or {"P","I","D max","D min","FF"})
       or t==3 and {"Center","Max","Expo"} or t==1 and {"Rate","Acro+","Expo"}
       or t==4 and {"RC rate","Max","Expo"} or t==2 and {"RC rate","Rate","Curve"} or {"RC rate","Super","Expo"}
     local left,width=pid and 55 or 44,pid and 52 or 54
@@ -2109,7 +3587,7 @@ do
         if style==12 or style==14 or style==3 then shell(x,y,w,30,4,b)
         else panel(x,y,w,30,math.min(9,radius),b) end
         textIn(x+1,y,w-2,30,clean(f),c,mid,0)
-        if f.value~=f.start then box(x+12,y+26,w-24,2,hot(i) and on or accent) end
+        if modified(f) then box(x+12,y+26,w-24,2,hot(i) and on or accent) end
       end
     end
   end
@@ -2150,19 +3628,9 @@ do
     end
   end
   local function throttle()
-    local f=ui.fields
-    local function sample(x)
-      local m,e=f[11].value,f[12].value
-      local d=round(100*x)-m
-      local y=d>0 and 100-m or d<0 and m or 1
-      local n=d*(100-e+floor(e*d*d/(y*y)))/10
-      local v=10*m+(n<0 and math.ceil(n) or floor(n))
-      if f[13].value==1 then v=v*f[14].value/100
-      elseif f[13].value==2 then v=math.min(v,f[14].value*10) end
-      return v
-    end
+    local function sample(x) return throttleCurve(ui.fields,ui.raw,x) end
     graph("Throttle","Nominal output")
-    plot(sample,10,1000,accent,true)
+    plot(sample,pages.api>=47 and 11 or 10,1,accent,true)
   end
   local function rail(f,v,x,y,w,c,b,r)
     local function pos(n)
@@ -2171,7 +3639,7 @@ do
     local endX=pos(v)
     box(x,y-1,w,3,blend(b,c,.25))
     if endX>x then box(x,y-1,endX-x,3,c) end
-    if f.start~=v then box(pos(f.start)-1,y-r,2,r*2+1,c) end
+    if not f.startField and f.start~=v then box(pos(f.start)-1,y-r,2,r*2+1,c) end
     dot(endX,y,r,c)
     dot(endX,y,r-2,b)
   end
@@ -2193,7 +3661,7 @@ do
         textIn(x+8,y+16,w-16,h-16,valueText(f),tone,bold)
       else
         local titleWidth=short and 79 or osd and 103 or 144
-        local titleText=short and ({"Midpoint","Expo","Mode","Limit"})[k] or f.name
+        local titleText=short and ({"Midpoint","Expo","Mode","Limit","Hover"})[k] or f.name
         textIn(x+8,y,titleWidth,h,titleText,c,osd and small or bold)
         if not f.choices then
           local left=short and 87 or 158
@@ -2206,14 +3674,12 @@ do
   end
   local function osdMap()
     local raw,f=ui.raw,ui.fields[ui.index]
-    local count,profile=raw[#raw-6],raw[#raw-5]
-    if profile<1 or profile>count then profile=1 end
+    local count,profile=pages.osdProfiles(raw)
     local rows=raw[2]==2 and 13 or 16
     local system=raw[2]==2 and "NTSC" or raw[2]==1 and "PAL" or "AUTO"
     local function active(v,k) return floor(v/2^(k-1))%2==1 end
     local function coord(item)
-      local n=raw[item.pos]+256*raw[item.pos+1]
-      return n%32+32*(floor(n/1024)%2),floor(n/32)%32
+      return pages[5].coord(item.xy)
     end
     local X,Y=coord(f)
     textIn(187,39,127,18,system.." P"..profile.."   X"..X.." Y"..Y,sub,small,0)
@@ -2256,7 +3722,7 @@ do
         local selected=f.value==v
         local c=selected and on or fg
         panel(x,y,width-3,h,math.min(radius,6),selected and accent or card)
-        textIn(x,y,width-3,profile and 34 or h,clean(f,v),c,profile and mid or bold,0)
+        textIn(x,y,width-3,profile and 34 or h,f.codes and f.codes[v] or clean(f,v),c,profile and mid or bold,0)
         if profile and v==f.start then textIn(x,y+31,width-3,17,"Active",c,small,0) end
       end
     end
@@ -2265,28 +3731,29 @@ do
     local n=changed(ui.fields)
     if ui.review then
       panel(6,165,308,41,math.min(radius,8),accent)
-      textIn(12,165,296,41,"Review "..n..(n==1 and " change" or " changes"),on,mid,0)
-      return hint("RTN  Back","ENT  Review","Wheel  Move")
+      textIn(12,165,296,41,"Change Review   /   "..n,on,mid,0)
+      return hint("RTN  Back","ENT  Open","Wheel  Move")
     end
     local f=ui.fields[ui.index]
     panel(6,165,308,41,math.min(radius,8),card)
     local compare=n>0 and 142 or 176
     textIn(14,166,compare-18,19,f.name,fg,bold)
-    textIn(14,185,compare-18,19,"Orig "..valueText(f,f.start),sub,small)
+    local old=f.xy~=f.startXY and xyText(f.startXY) or valueText(f.startField or f,f.start)
+    textIn(14,185,compare-18,19,"Return Orig "..old,sub,small)
     box(compare,172,1,27,edge)
     textIn(compare+4,165,(n>0 and 242 or 310)-compare-4,41,valueText(f),accent,mid,0)
     if n>0 then
       panel(246,171,62,29,math.min(radius,5),accent)
       textIn(246,171,62,29,n..(n==1 and " edit" or " edits"),on,bold,0)
     end
-    local tip=n>0 and (ui.group==1 and "PAGE-  Review" or ui.group==#ui.groups and "PAGE+  Review" or "Wheel  Review") or #ui.groups>1 and "PAGE  Group" or "Wheel  Move"
+    local tip=n>0 and "Change Review" or #ui.groups>1 and "PAGE  Group" or "Wheel  Move"
     hint("RTN  Back",f.locked and "Read only" or "ENT  Edit",tip)
   end
   function desk.draw()
     if not ui.groups then desk.setup() end
     local g=ui.groups[ui.group]
     local id=ui.pageId
-    local caption=#ui.groups>1 and g.name.."  "..ui.group.."/"..#ui.groups or "One per save"
+    local caption=#ui.groups>1 and g.name.."  "..ui.group.."/"..#ui.groups or id>=11 and g.name or "One per save"
     local titleText=pages[id].name
     if id==6 then
       titleText=titleText.." / "..valueText(ui.fields[6])
@@ -2295,6 +3762,15 @@ do
     band(titleText,caption,pageIcon[id])
     if g.kind=="pid" then matrix(g)
     elseif g.kind=="rates" then matrix(g) rates()
+    elseif g.kind=="rtype" then
+      local f=ui.fields[1]
+      for v=0,4 do
+        local x,y=6+104*(v%3),42+42*floor(v/3)
+        local active=f.value==v
+        panel(x,y,100,37,math.min(radius,6),active and accent or card)
+        textIn(x+2,y,96,37,f.choices[v],active and on or fg,bold,0)
+      end
+      textIn(6,127,308,27,"Changing type resets all three axes",sub,small,0)
     elseif g.kind=="vtx" or g.kind=="profiles" then segments(g)
     else
       rows(g)
@@ -2322,8 +3798,8 @@ do
       label(15,156,clean(f,f.min),sub,small)
       right(305,156,clean(f,f.max),sub,small)
     end
-    textIn(14,174,143,30,"Orig "..valueText(f,f.start),second,bold)
-    textIn(161,174,145,30,"Hold ENT  Reset",sub,small,1)
+    textIn(14,174,143,30,"Return Orig "..valueText(f.startField or f,f.start),second,bold)
+    textIn(161,174,145,30,ui.pageId==5 and "PAGE  Move XY" or "Hold ENT  Reset",sub,small,1)
     local many=not f.choices and f.max-f.min>10*f.step
     if many then
       local step=string.format("%g",10*f.step/f.scale)
@@ -2412,14 +3888,16 @@ do
   end
   local function flight()
     local status=ui.view=="status"
-    local state=fc.blocked and "CHECK ARM" or tele.state
+    local state=demo.active and "DEMO" or fc.guard or tele.state
     local waiting=state=="DISARMED" and not status
     local fail=state=="FAILSAFE"
     local armed=state=="ARMED"
     lcd.clear(rgb(bg))
     brand(7,5,bg,accent,second)
-    textIn(54,1,146,25,ui.craftName,fg,mid)
-    textIn(54,25,146,19,"CRSF  /  "..tele.mode.."  /  READ ONLY",sub,small)
+    textIn(54,1,146,25,fc.cold and not fc.ready and "Connection" or ui.craftName,fg,mid)
+    textIn(54,25,146,19,status and fc.ready and ("BF "..fc.version.."   API 1."..pages.api)
+      or "CRSF  /  "..(state=="NO FM" and (tele.hasFM and "FM: no data" or "FM: not found")
+      or (tele.fm or "--").."  /  READ ONLY"),sub,small)
     panel(205,6,109,34,math.min(8,radius),fail and 0xBD243B or accent)
     textIn(208,6,103,34,waiting and "SYNC" or state,fail and 0xFFFFFF or on,bold,0)
     local function hero(x,name,v,unit,c)
@@ -2446,31 +3924,44 @@ do
     stat(5,"RX SNR",num(tele.snr),"dB")
     stat(6,tele.alt and "Baro alt" or "GPS alt",num(tele.alt or tele.gpsalt,"%.1f"),"m")
     panel(6,190,308,23,math.min(radius,6),card)
-    if armed or status then
+    if not fc.uncertain and (armed or status and state=="DISARMED") then
       textIn(13,190,132,23,"GPS  "..num(tele.sats).." sats",second,small)
       textIn(148,190,159,23,"Speed  "..num(tele.speed).." km/h",fg,small,1)
     else
-      local message=fail and "Failsafe detected" or state=="NO LINK" and "Waiting for CRSF telemetry" or
-        state=="NO FM" and "Check FM in Discover new sensors" or waiting and "Checking flight mode" or
+      local message=fc.linkHint() or fail and "Failsafe detected" or waiting and "Checking flight mode" or
         "Flight status unknown. Settings locked."
       textIn(11,190,298,23,message,fg,bold,0)
     end
-    textIn(7,214,306,25,status and "RTN  Back" or "RTN  Exit",accent,small,0)
+    textIn(7,214,306,25,status and VERSION.."   /   RTN  Back" or "RTN  Exit",accent,small,0)
   end
   local function busy()
+    if ui.preview then
+      desk.draw()
+      box(0,164,320,76,bg)
+      panel(6,167,308,37,radius,card)
+      textIn(10,167,300,37,demo.active and "DEMO   /   Nova 5" or "Preview  /  Checking live values...",second,bold,0)
+      return hint("","RTN  Cancel","")
+    end
     lcd.clear(rgb(bg))
-    textIn(8,72,304,37,ui.note,fg,mid,0)
+    textIn(8,72,304,37,demo.active and "DEMO   /   Nova 5" or ui.note,fg,mid,0)
     panel(38,117,244,6,3,edge)
-    panel(38+floor(getTime()/2)%189,117,56,6,3,accent)
-    textIn(8,134,304,31,fc.writing and "Keep power on. Do not arm." or "MSP  /  CRSF",sub,bold,0)
+    if ui.progress then
+      panel(38,117,floor(244*ui.progress/8),6,3,accent)
+      textIn(8,134,304,31,"Initial sync  /  "..ui.progress.." of 8",sub,bold,0)
+    else
+      panel(38+floor(getTime()/2)%189,117,56,6,3,accent)
+      textIn(8,134,304,31,demo.active and "Virtual aircraft" or fc.writing and "Keep power on. Do not arm." or "MSP  /  CRSF",sub,bold,0)
+    end
     if not fc.writing then hint("","RTN  Cancel","") end
   end
   draw=function()
     pick()
-    if ui.view=="home" then homeScreen()
+    if ui.view=="home" and ui.more then desk.more()
+    elseif ui.view=="home" then homeScreen()
     elseif ui.view=="flight" or ui.view=="status" then flight()
     elseif ui.view=="list" then desk.draw()
     elseif ui.view=="edit" then desk.detail()
+    elseif ui.view=="position" then desk.position()
     elseif ui.view=="slots" then slots()
     elseif ui.view=="busy" then busy()
     elseif ui.view=="dialog" then dialogView()
@@ -2481,6 +3972,7 @@ end
 else
 
 local function icon(i,x,y,c,t)
+  if fc.cold and tele.state=="NO LINK" and i~=1 and i~=focus then t=blend(c,t,.45) end
   if icons[i]=="status" then gauge(x+20,y+21,16,t)
   else glyph(icons[i],x,y,c,t) end
 end
@@ -2509,8 +4001,8 @@ local function nameButton(x,y,w,h,base,fg,accent,font)
   local narrow=w<150
   local avail=w-(narrow and 8 or 44)
   local size=font or mid
-  if lcd.sizeText(ui.craftName,size)>avail then size=bold end
-  local s=fit(ui.craftName,avail,size)
+  if lcd.sizeText(ui.homeName,size)>avail then size=bold end
+  local s=fit(ui.homeName,avail,size)
   local _,th=lcd.sizeText(s,size)
   local cy=y+floor(h/2)
   if narrow then
@@ -2540,9 +4032,10 @@ local function topbar(bg,fg,sub,a,b,ok,link)
   logo(12,10,bg,a,b)
   nameButton(79,12,227,52,bg,fg,a)
   exitButton(312,7,bg,fg)
+  if fc.cold then ok=style==7 and 0x914414 or 0xFFBF68 end
   panel(364,12,104,25,11,blend(bg,ok,0.15))
   dot(377,24,3,ok)
-  label(387,16,"DISARMED",ok,small)
+  label(387,16,ui.badge,ok,small)
   power(323,42,bg,fg,a,link or b)
 end
 local function action(i,x,y,w,h,r,bg,fg)
@@ -2554,14 +4047,12 @@ local function action(i,x,y,w,h,r,bg,fg)
 end
 local function footer(bg,fg,sub,btn,accent,onAccent,r)
   box(12,259,456,1,blend(bg,fg,.13))
-  glyph("sd",10,273,bg,accent)
-  label(50,267,"SD backups",sub,small)
-  label(50,284,backupText,fg,bold)
+  desk.pager(false,ui.storage,fg,sub,accent)
   for i=9,10 do
     local active=focus==i
     local c=active and accent or (i==9 and blend(bg,accent,.15) or btn)
     local t=active and onAccent or (i==9 and accent or fg)
-    action(i,198+135*(i-9),267,134-(i==9 and 7 or 0),44,r,c,t)
+    action(i,12+149*(i-9),267,141,44,r,c,t)
   end
 end
 local function arrow(x,y,c)
@@ -2585,7 +4076,7 @@ render[1]=function()
     panel(x,y,108,81,10,hot and 0x8EFFE0 or 0x293549)
     panel(x+1,y+1,106,79,9,c)
     icon(i,x+34,y+10,c,hot and ink or tones[i])
-    centered(x+54,y+50,title[i],hot and ink or fg,bold)
+    centered(x+54,y+50,title[i],hot and ink or fc.cold and tele.state=="NO LINK" and i~=1 and sub or fg,bold)
   end
   footer(bg,fg,sub,0x1A2332,mint,ink,9)
 end
@@ -2597,7 +4088,7 @@ render[2]=function()
   logo(12,10,bg,red,red)
   nameButton(80,11,227,55,bg,fg,red)
   exitButton(422,6,bg,fg)
-  label(322,13,"DISARMED",fg,bold)
+  label(322,13,ui.badge,fg,bold)
   power(323,43,bg,fg,red,fg)
   box(12,78,456,2,fg)
   for i=1,8 do
@@ -2611,10 +4102,9 @@ render[2]=function()
     arrow(x+198,y+16,c)
   end
   box(12,255,456,2,fg)
-  label(13,268,"SD BACKUPS",sub,small)
-  label(13,286,backupText,fg,bold)
+  desk.pager(false,ui.storage,fg,sub,red)
   for i=9,10 do
-    local x=172+(i-9)*151
+    local x=12+(i-9)*151
     action(i,x,266,145,44,0,focus==i and red or (i==9 and fg or 0xDEDCD3),
         (focus==i or i==9) and bg or fg)
   end
@@ -2637,7 +4127,7 @@ render[3]=function()
   stripe(309,0,3,78,a)
   logo(12,10,a,ink,ink)
   nameButton(79,12,209,52,a,ink,ink)
-  label(344,14,"DISARMED",a,small)
+  label(344,14,ui.badge,a,small)
   exitButton(425,5,bg,a)
   power(329,40,bg,fg,a,a)
   for i=1,8 do
@@ -2651,10 +4141,9 @@ render[3]=function()
     label(x+10,y+46,title[i]=="PIDs" and title[i] or string.upper(title[i]),t,bold)
   end
   box(10,255,460,1,0x3B4039)
-  label(11,264,"SD BACKUPS",sub,small)
-  label(11,282,backupText,fg,bold)
+  desk.pager(false,ui.storage,fg,sub,a)
   for i=9,10 do
-    local x=182+(i-9)*148
+    local x=10+(i-9)*148
     local t=focus==i and ink or (i==9 and a or fg)
     local c=focus==i and a or base
     hit(i,x,265,140,45)
@@ -2722,14 +4211,14 @@ render[5]=function()
   nameButton(9,83,134,59,rail,white,sand,bold)
   panel(12,157,126,25,6,sand)
   dot(26,169,3,rail)
-  label(39,161,"DISARMED",rail,small)
+  label(39,161,ui.badge,rail,small)
   glyph("cell",12,198,rail,orange)
   label(39,195,voltsText,white,small)
   glyph("link",83,198,rail,sand)
   label(105,195,qualityText,white,small)
-  box(12,248,127,1,0x668579)
-  label(12,262,"SD BACKUPS",sand,small)
-  label(12,282,backupText,white,bold)
+  box(0,255,480,65,rail)
+  box(12,255,127,1,0x668579)
+  desk.pager(false,ui.storage,white,sand,sand)
   for i=1,8 do
     local x,y=163+(i-1)%2*157,11+floor((i-1)/2)*61
     local active=hit(i,x,y,149,54)
@@ -2741,7 +4230,7 @@ render[5]=function()
   end
   for i=9,10 do
     local c=focus==i and orange or (i==9 and 0xCBD7B8 or 0xDBDCCD)
-    action(i,163+(i-9)*157,261,149,48,9,c,rail)
+    action(i,11+(i-9)*152,264,141,46,9,c,rail)
   end
 end
 
@@ -2756,7 +4245,7 @@ render[6]=function()
   logo(12,10,bg,fg,fg)
   nameButton(79,12,227,52,bg,fg,a)
   exitButton(316,7,bg,fg)
-  right(465,16,"DISARMED",a,small)
+  right(465,16,ui.badge,a,small)
   power(323,42,bg,fg,a,a)
   local x0,y0=12,82
   for i=0,16 do box(x0+round(28.5*i),y0,1,172,0x2148B3) end
@@ -2773,10 +4262,9 @@ render[6]=function()
   for i=0,4 do box(x0+114*i,y0,1,172,faint) end
   for i=0,2 do box(x0,y0+86*i,456,1,faint) end
   for col=0,4 do for row=0,2 do guide(x0+114*col,y0+86*row,soft) end end
-  label(13,268,"SD BACKUPS",soft,small)
-  label(13,285,backupText,fg,bold)
+  desk.pager(false,ui.storage,fg,soft,a)
   for i=9,10 do
-    local x=184+145*(i-9)
+    local x=12+145*(i-9)
     box(x,265,139,45,soft)
     local c=focus==i and a or (i==9 and 0x2453C8 or bg)
     action(i,x+1,266,137,43,0,c,focus==i and bg or fg)
@@ -2809,11 +4297,10 @@ render[7]=function()
       label(x+56,y+13,title[i],fg,bold)
     end
   end
-  label(14,267,"SD backups",sub,small)
-  label(14,285,backupText,fg,bold)
+  desk.pager(false,ui.storage,fg,sub,0xB33119)
   for i=9,10 do
     local c=focus==i and 0xF8946D or (i==9 and fg or 0xE8E3D9)
-    action(i,180+147*(i-9),267,141,44,22,c,(i==9 and focus~=i) and bg or fg)
+    action(i,12+147*(i-9),267,141,44,22,c,(i==9 and focus~=i) and bg or fg)
   end
 end
 
@@ -2847,7 +4334,7 @@ render[8]=function()
   panel(306,11,161,54,6,screen)
   exitButton(313,9,screen,0xFFF2C8)
   dot(372,24,3,0xCCFA87)
-  label(382,16,"DISARMED",0xCCFA87,small)
+  label(382,16,ui.badge,0xCCFA87,small)
   power(316,38,screen,0xFFF2C8,0xFFAD5A,0xFFAD5A)
   box(0,78,480,182,0x4B4C4B)
   box(0,78,480,2,0x2E2F2E)
@@ -2860,11 +4347,9 @@ render[8]=function()
     panel(x+11,y+11,10,4,2,hot and 0x69230D or 0xAEAFAB)
   end
   box(0,260,480,1,0xFCFCF9)
-  glyph("sd",10,274,bg,fg)
-  label(51,269,"SD backups",sub,small)
-  label(51,286,backupText,fg,bold)
+  desk.pager(false,ui.storage,fg,sub,fg)
   for i=9,10 do
-    local x=177+148*(i-9)
+    local x=12+148*(i-9)
     hit(i,x,267,143,47)
     local c=keycap(x,267,143,47,focus==i)
     icon(i,x+20,276,c,fg)
@@ -2908,7 +4393,7 @@ render[9]=function()
   logo(12,10,0x542B53,0xFFDEA1,0xFFF5F1)
   nameButton(79,8,227,44,0x421C3C,fg,orange)
   exitButton(316,1,0x421C3C,fg)
-  right(466,11,"DISARMED",fg,small)
+  right(466,11,ui.badge,fg,small)
   power(324,34,0x68335A,fg,0xFFE3BA,0xFFE3BA)
   local hues={orange,0xFFCD85,0xFF9F93,0xFE91B9,0xE4B1E9,0xFD99BA,0xFFAF95,0xFFCDB1}
   for i=1,8 do
@@ -2996,7 +4481,7 @@ render[11]=function()
   exitButton(313,6,pink,ink)
   panel(365,10,104,28,14,ink)
   dot(378,24,3,0xFF72BC)
-  label(388,16,"DISARMED",milk,small)
+  label(388,16,ui.badge,milk,small)
   power(324,43,pink,ink,ink,ink)
   for i=1,8 do
     local x,y=11+(i-1)%2*234,79+floor((i-1)/2)*45
@@ -3019,11 +4504,10 @@ render[11]=function()
     end
   end
   panel(9,265,462,47,22,ink)
-  label(28,269,"SD backups",0xFFACD6,small)
-  label(28,285,backupText,milk,bold)
+  desk.pager(false,ui.storage,milk,0xFFACD6,0xFF78B4)
   for i=9,10 do
     local c=focus==i and milk or (i==9 and 0xFF78B4 or ink)
-    action(i,187+(i-9)*142,269,137,39,19,c,c==ink and milk or ink)
+    action(i,13+(i-9)*142,269,137,39,19,c,c==ink and milk or ink)
   end
 end
 
@@ -3088,7 +4572,7 @@ render[12]=function()
   stripe(299,0,3,75,gold)
   exitButton(332,4,bg,white)
   dot(387,21,3,0x4AF1CC)
-  label(396,13,"DISARMED",0x62F7D2,small)
+  label(396,13,ui.badge,0x62F7D2,small)
   power(326,39,bg,white,gold,0x8CD9FF)
   turbine(240,151,blue,red,gold)
   armor(169,225,142,25,6,0x49617A)
@@ -3107,11 +4591,9 @@ render[12]=function()
     box(x+136,y+10,10,1,active and 0xC4D1FA or 0x859AB4)
   end
   box(9,258,462,1,0x435270)
-  glyph("sd",10,275,bg,gold)
-  label(52,268,"SD backups",0xB3C8E2,small)
-  label(52,285,backupText,white,bold)
+  desk.pager(false,ui.storage,white,0xB3C8E2,gold)
   for i=9,10 do
-    local x=184+(i-9)*147
+    local x=10+(i-9)*147
     local c,t=focus==i and gold or (i==9 and red or 0x304563),focus==i and ink or white
     hit(i,x,268,141,43)
     armor(x,268,141,43,8,c)
@@ -3183,17 +4665,15 @@ render[13]=function()
   panel(308,5,164,63,3,white)
   exitButton(311,5,white,ink)
   panel(361,10,103,23,6,0x007540)
-  centered(412,13,"DISARMED",white,small)
+  centered(412,13,ui.badge,white,small)
   power(319,39,white,ink,green,blue)
   for i=1,8 do
     brick(i,10+117*((i-1)%4),82+floor((i-1)/4)*86,colors[i],colors[i]==yellow and ink or white,ink)
   end
-  panel(8,262,170,51,4,0x14202C)
-  glyph("sd",15,271,0x14202C,yellow)
-  label(54,266,"SD backups",0xC5D4E8,small)
-  label(54,284,backupText,white,bold)
+  panel(310,262,162,51,4,0x14202C)
+  desk.pager(false,ui.storage,white,0xC5D4E8,yellow)
   for i=9,10 do
-    local x=184+(i-9)*147
+    local x=8+(i-9)*147
     local c=focus==i and yellow or (i==9 and blue or white)
     panel(x,263,140,50,4,blend(c,ink,.36))
     action(i,x,262,140,46,4,c,c==blue and white or ink)
@@ -3228,7 +4708,7 @@ render[14]=function()
   box(331,34,61,2,green)
   syncBars(405,32,round((tele.lq or 0)*.09),9,green,0x453361)
   stripe(327,45,134,20,orange)
-  centered(399,47,"DISARMED",ink,small)
+  centered(399,47,ui.badge,ink,small)
   box(0,72,480,1,0x643C97)
   box(0,71,161,3,purple)
   box(319,71,161,3,purple)
@@ -3253,10 +4733,9 @@ render[14]=function()
   end
   box(0,258,480,1,0x643C97)
   box(0,257,71,3,orange)
-  label(12,267,"SD BACKUPS",orange,small)
-  label(12,286,backupText,fg,bold)
+  desk.pager(false,ui.storage,fg,0xC19BFF,green)
   for i=9,10 do
-    local x=155+147*(i-9)
+    local x=4+147*(i-9)
     local hot=hit(i,x+10,268,145,43)
     local accent=i==9 and green or purple
     local c=hot and accent or (i==9 and 0x202430 or 0x362052)
@@ -3334,18 +4813,24 @@ end
 local function headData()
   voltsText=num(tele.v,"%.1f").."V"
   qualityText=num(tele.lq).."%"
+  ui.badge=fc.badge()
+  ui.homeName=fc.cold and not fc.ready and "Appearance" or ui.craftName
+  ui.storage=fc.notice()
 end
 local function flight()
   local status=ui.view=="status"
-  local state=fc.blocked and "CHECK ARM" or tele.state
+  local state=demo.active and "DEMO" or fc.guard or tele.state
   local armed=state=="ARMED"
   local waiting=state=="DISARMED" and not status
   local fail=state=="FAILSAFE"
   local c=fail and 0xE61731 or accent
   lcd.clear(rgb(bg))
   logo(12,10,bg,accent,second)
-  label(85,10,fit(ui.craftName,222,mid),fg,mid)
-  label(86,43,"CRSF   /   "..tele.mode.."   /   READ ONLY",sub,small)
+  label(85,10,fit(fc.cold and not fc.ready and "Connection" or ui.craftName,222,mid),fg,mid)
+  local detail=status and fc.ready and ("BF "..fc.version.." / API 1."..pages.api)
+    or "CRSF   /   "..(state=="NO FM" and (tele.hasFM and "FM: no data" or "FM: not found")
+    or fit(tele.fm or "--",70,small).."   /   READ ONLY")
+  label(86,43,fit((status and VERSION.." / " or "")..detail,234,small),sub,small)
   panel(325,13,143,48,radius,c)
   if armed then dot(346,37,5,on) end
   centered(armed and 405 or 396,23,waiting and "SYNC" or state,fail and 0xFFFFFF or on,
@@ -3375,23 +4860,23 @@ local function flight()
   stat(5,"RX SNR",num(tele.snr),"dB")
   stat(6,tele.alt and "Baro alt" or "GPS alt",num(tele.alt or tele.gpsalt,"%.1f"),"m")
   panel(12,277,366,36,radius,card)
-  if armed or status then
+  if not fc.uncertain and (armed or status and state=="DISARMED") then
     label(23,287,"GPS",second,small)
     label(65,284,num(tele.sats).." sats",fg,bold)
     box(154,285,1,20,edge)
     label(170,287,"Speed",sub,small)
     right(362,284,num(tele.speed).." km/h",fg,bold)
   else
-    local msg=fail and "Failsafe detected" or state=="NO LINK" and "Waiting for CRSF telemetry" or
-      state=="NO FM" and "Check FM in Discover new sensors" or waiting and "Checking flight mode" or
+    local msg=fc.linkHint() or fail and "Failsafe detected" or waiting and "Checking flight mode" or
       "Flight status unknown. Settings locked."
-    label(23,285,msg,fg,bold)
+    label(23,285,msg,fg,lcd.sizeText(msg,bold)>344 and small or bold)
   end
   key(386,277,82,36,status and "< Back" or "Exit")
 end
 local function slotScreen()
   local s=ui.slots
-  top(s.restore and "Restore from SD" or "Back up to SD","FC "..string.sub(fc.uid,17).."   /   "..fc.slot)
+  if demo.active then top(s.restore and "Restore" or "Back up","DEMO   /   "..fc.slot)
+  else top(s.restore and "Restore from SD" or "Back up to SD","FC "..string.sub(fc.uid,17).."   /   "..fc.slot) end
   for i,name in ipairs(slotNames) do
     local y=60+48*(i-1)
     local hot,selectable=s.index==i,s.restore or i>2
@@ -3478,18 +4963,32 @@ local function dialogScreen()
 end
 draw=function()
   pick()
-  if ui.view=="home" then headData() render[style]()
+  if ui.view=="home" and ui.more then desk.more()
+  elseif ui.view=="home" then headData() render[style]()
   elseif ui.view=="flight" or ui.view=="status" then flight()
   elseif ui.view=="slots" then slotScreen()
   elseif ui.view=="list" then desk.draw()
   elseif ui.view=="edit" then desk.detail()
+  elseif ui.view=="position" then desk.position()
   elseif ui.view=="dialog" then dialogScreen()
+  elseif ui.view=="busy" and ui.preview then
+    desk.draw()
+    box(0,252,480,68,bg)
+    panel(10,261,331,50,radius,card)
+    label(21,265,"PREVIEW   /   READ ONLY",second,small)
+    label(21,283,demo.active and "DEMO   /   Nova 5" or "Checking live values...",fg,bold)
+    key(350,261,120,50,"Cancel")
   elseif ui.view=="busy" then
     lcd.clear(rgb(bg))
-    centered(240,104,ui.note,fg,mid)
+    centered(240,104,demo.active and "DEMO   /   Nova 5" or ui.note,fg,mid)
     panel(100,156,280,6,3,edge)
-    panel(100+floor(getTime()/2)%211,156,70,6,3,accent)
-    centered(240,182,fc.writing and "Keep power on. Do not arm." or "MSP   /   CRSF",sub,bold)
+    if ui.progress then
+      panel(100,156,35*ui.progress,6,3,accent)
+      centered(240,182,"Initial sync   /   "..ui.progress.." of 8",sub,bold)
+    else
+      panel(100+floor(getTime()/2)%211,156,70,6,3,accent)
+      centered(240,182,demo.active and "Virtual aircraft" or fc.writing and "Keep power on. Do not arm." or "MSP   /   CRSF",sub,bold)
+    end
     if not fc.writing then key(145,257,190,48,"Cancel") end
   end
 end
@@ -3502,21 +5001,26 @@ do
   end
   local function clean(f,v)
     local s=valueText(f,v)
-    if f.unit and #f.unit>0 then s=string.sub(s,1,-#f.unit-2) end
+    if f.unit and #f.unit>0 and s~="Auto" then s=string.sub(s,1,-#f.unit-2) end
     return s
   end
-  local function modified(f) return f.start~=f.value end
   local function hot(i) return not ui.review and ui.index==i end
   local function orig(i,x,y,w,h,ink,font)
     local f=ui.fields[i]
+    local s="Orig "..clean(f.startField or f,f.start)
+    if f.codes and lcd.sizeText(s,font or small)>w then s="Orig "..f.codes[f.start] end
     centered(x+floor(w/2),y+floor((h-(font==tiny and 12 or 16))/2),
-       "Orig "..clean(f,f.start),ink,font or small)
+       fit(s,w,font or small),ink,font or small)
     target(x,y,w,h,i,"reset")
   end
   local function head(g)
     lcd.clear(rgb(bg))
     key(10,7,72,39,"< Back")
-    label(94,11,pages[ui.pageId].name,fg,mid)
+    local name=pages[ui.pageId].name
+    local compact=(demo.active or fc.direct) and lcd.sizeText(name,mid)>96
+    label(94,compact and 15 or 11,name,fg,compact and bold or mid)
+    if demo.active then right(238,18,"DEMO",accent,small)
+    elseif fc.direct then right(232,18,"MSP",second,small) end
     if #ui.groups>1 then
       key(246,7,44,39,"<")
       key(426,7,44,39,">")
@@ -3527,6 +5031,7 @@ do
       end
     else
       local txt=ui.pageId==6 and valueText(ui.fields[6]).."   /   "..valueText(ui.fields[5])
+        or ui.pageId>=11 and g.name
         or "CHANGE ONE AT A TIME"
       right(465,18,txt,second,small)
     end
@@ -3544,13 +5049,21 @@ do
     target(60,257,196,59,ui.index,"edit")
     if modified(f) then
       panel(314,261,76,50,8,card)
-      centered(352,265,"Orig",sub,small)
-      local s=clean(f,f.start)
+      centered(352,265,"Return Orig",sub,lcd.sizeText("Return Orig",small)>72 and tiny or small)
+      local s=f.xy~=f.startXY and xyText(f.startXY) or clean(f.startField or f,f.start)
+      if f.codes and lcd.sizeText(s,bold)>70 then s=f.codes[f.start] end
       centered(352,283,fit(s,70,bold),second,bold)
       target(314,261,76,50,ui.index,"reset")
     end
     local x=modified(f) and 397 or 314
-    key(x,261,470-x,50,n>0 and (n>9 and "Review" or "Review "..n) or "No changes",ui.review,n==0)
+    if x==397 then
+      panel(x,261,73,50,radius,ui.review and accent or card)
+      local ink=ui.review and on or fg
+      centered(433,264,"Change",ink,bold)
+      centered(433,283,"Review "..n,ink,small)
+    else
+      key(x,261,470-x,50,n>0 and "Change Review "..n or "No changes",ui.review,n==0)
+    end
     if n>0 then
       target(x,261,470-x,50,0,"review")
       if not ui.review then panel(x+11,305,470-x-22,3,1,accent) end
@@ -3583,7 +5096,7 @@ do
     local n=pid and 5 or 3
     local x0,w=pid and 83 or 61,pid and 78 or 79
     local t=ui.fields[1].value
-    local names=pid and {"P","I","D max","D min","FF"}
+    local names=pid and (pages.api>=47 and {"P","I","D","D max","FF"} or {"P","I","D max","D min","FF"})
       or t==3 and {"Center","Max","Expo"} or t==1 and {"Rate","Acro+","Expo"}
       or t==4 and {"RC rate","Max","Expo"} or t==2 and {"RC rate","Rate","Curve"} or {"RC rate","Super","Expo"}
     for j=1,n do centered(x0+(j-1)*w+36,60,names[j],sub,bold) end
@@ -3638,7 +5151,7 @@ do
     box(x,y-2,w,4,blend(base,c,.25))
     if pos>x then box(x,y-2,pos-x,4,c) end
     for i=1,3 do box(x+floor(w*i/4),y-4,1,8,blend(base,c,.52)) end
-    if v~=f.start then box(xpos(f.start)-1,y-7,3,14,c) end
+    if not f.startField and v~=f.start then box(xpos(f.start)-1,y-7,3,14,c) end
     dot(pos,y,7,c)
     dot(pos,y,3,base)
   end
@@ -3652,7 +5165,7 @@ do
       local c,b=hot(i) and on or fg,hot(i) and accent or card
       panel(10,y,width,h-4,8,b)
       target(10,y,width,h-4,i)
-      local name=short and ({"Midpoint","Expo","Mode","Limit %"})[index] or f.name
+      local name=short and ({"Midpoint","Expo","Mode","Limit %","Hover"})[index] or f.name
       label(21,y+floor((h-(modified(f) and 39 or 24))/2),fit(name,x0-34,bold),c,bold)
       -- A value change must never move the track beneath a finger.
       if modified(f) then
@@ -3667,7 +5180,7 @@ do
           local x=x0+(j-f.min)*ww
           local active=j==f.value
           if active then panel(x,y+3,ww-3,h-10,6,c) end
-          centered(x+floor((ww-3)/2),y+floor((h-20)/2),f.choices[j],active and b or c,small)
+          centered(x+floor((ww-3)/2),y+floor((h-20)/2),fit(f.choices[j],ww-5,small),active and b or c,small)
           target(x,y,ww,h-4,i,"set",j)
         end
       else
@@ -3682,20 +5195,10 @@ do
   end
   local function throttle(g)
     sliders(g,true)
-    local f=ui.fields
-    local function sample(x)
-      local m,e=f[11].value,f[12].value
-      local d=round(100*x)-m
-      local y=d>0 and 100-m or d<0 and m or 1
-      local n=d*(100-e+floor(e*d*d/(y*y)))/10
-      local v=10*m+(n<0 and math.ceil(n) or floor(n))
-      if f[13].value==1 then v=v*f[14].value/100
-      elseif f[13].value==2 then v=math.min(v,f[14].value*10) end
-      return v
-    end
+    local function sample(x) return throttleCurve(ui.fields,ui.raw,x) end
     centered(387,65,"Throttle",second,bold)
     graph(305,94,165,119)
-    plot(305,94,165,119,sample,10,1000,accent,true)
+    plot(305,94,165,119,sample,pages.api>=47 and 11 or 10,1,accent,true)
     centered(387,222,"Nominal output",sub,small)
   end
   local function tiles(g)
@@ -3712,7 +5215,7 @@ do
   local function osd(g)
     local raw=ui.raw
     local f=ui.fields[ui.index]
-    local count=raw[#raw-6]
+    local count,profile=pages.osdProfiles(raw)
     local function active(v,k) return floor(v/2^(k-1))%2==1 end
     for k,i in ipairs(g.ids) do
       local y=58+(k-1)*38
@@ -3724,22 +5227,21 @@ do
       right(228,y+(modified(field) and 1 or 10),clean(field),c,small)
       if modified(field) then
         box(11,y+6,3,23,hot(i) and on or accent)
-        right(228,y+18,"Orig "..clean(field,field.start),c,small)
+        local old=field.xy~=field.startXY and xyText(field.startXY) or clean(field,field.start)
+        right(228,y+18,"Orig "..old,c,small)
         target(133,y+17,100,18,i,"reset")
       end
     end
     local h=raw[2]==2 and 13 or 16
     local function coord(field)
-      local n=raw[field.pos]+256*raw[field.pos+1]
-      return n%32+32*(floor(n/1024)%2),floor(n/32)%32
+      return pages[5].coord(field.xy)
     end
     local X,Y=coord(f)
-    local profile=raw[#raw-5]
-    if profile<1 or profile>count then profile=1 end
     local system=raw[2]==2 and "NTSC" or raw[2]==1 and "PAL" or "AUTO"
-    label(252,58,system.."   /   P"..profile,sub,small)
+    label(250,58,system.." P"..profile.."  /  Move",accent,small)
     right(466,58,"X "..X.."     Y "..Y,second,small)
     panel(246,79,224,112,9,card)
+    target(246,55,224,136,ui.index,"position")
     for j=1,4 do box(249+44*j,83,1,104,blend(card,fg,.08)) end
     for j=1,3 do box(251,80+27*j,214,1,blend(card,fg,.08)) end
     box(349,134,18,1,sub) box(358,126,1,17,sub)
@@ -3783,7 +5285,18 @@ do
         local c=selected and on or fg
         panel(x,y,w-5,h,math.min(radius,8),selected and accent or card)
         local cx=x+floor((w-5)/2)
-        centered(cx,y+floor((h-(profile and 36 or 20))/2),clean(f,v),c,profile and DBLSIZE or bold)
+        if f.codes then
+          local name=clean(f,v)
+          local font=lcd.sizeText(name,small)<=w-9 and small or tiny
+          if lcd.sizeText(name,font)<=w-9 and name~=f.codes[v] and f.rows[v] then
+            centered(cx,y+2,f.codes[v],c,bold)
+            centered(cx,y+(font==tiny and 23 or 21),name,c,font)
+          else
+            centered(cx,y+10,f.codes[v],c,bold)
+          end
+        else
+          centered(cx,y+floor((h-(profile and 36 or 20))/2),clean(f,v),c,profile and DBLSIZE or bold)
+        end
         if profile and selected and not modified(f) then centered(cx,y+51,"Active",on,small) end
         if not f.locked then target(x,y,w-5,h,i,"set",v) end
       end
@@ -3798,6 +5311,16 @@ do
     head(g)
     if g.kind=="pid" then matrix(g)
     elseif g.kind=="rates" then matrix(g) curve()
+    elseif g.kind=="rtype" then
+      local f=ui.fields[1]
+      label(12,57,"Select a response model",sub,small)
+      right(468,57,"Orig   "..valueText(f,f.start),second,small)
+      for v=0,4 do
+        local x,y=10+(v%3)*156,82+floor(v/3)*60
+        key(x,y,148,52,f.choices[v],f.value==v)
+        target(x,y,148,52,1,"set",v)
+      end
+      centered(240,216,"Changing type resets roll, pitch and yaw.",sub,bold)
     elseif g.kind=="throttle" then throttle(g)
     elseif g.kind=="tiles" then tiles(g)
     elseif g.kind=="osd" then osd(g)
@@ -3807,7 +5330,7 @@ do
   end
   function desk.detail()
     local f=ui.fields[ui.index]
-    top(pages[ui.pageId].name,"DRAFT   /   "..fc.slot)
+    top(pages[ui.pageId].name,(demo.active and "DEMO" or "DRAFT").."   /   "..fc.slot)
     centered(240,66,f.name,fg,mid)
     panel(88,105,304,71,radius,card)
     local text=valueText(f,ui.edit)
@@ -3819,6 +5342,8 @@ do
       rail(f,ui.edit,105,208,270,accent,bg)
       label(96,226,clean(f,f.min),sub,small)
       right(385,226,clean(f,f.max),sub,small)
+    elseif ui.pageId==5 then
+      key(92,190,296,48,"Move   /   PAGE    "..xyText(f.xy))
     else
       centered(240,203,"Use + or - to select",sub,bold)
     end
@@ -3827,7 +5352,13 @@ do
       key(10,191,69,48,"-"..amt) key(401,191,69,48,"+"..amt)
     end
     key(10,267,118,45,"Cancel")
-    key(136,267,208,45,"Orig  "..valueText(f,f.start))
+    local origText="Return Orig  "..valueText(f.startField or f,f.start)
+    if lcd.sizeText(origText,bold)<=200 then key(136,267,208,45,origText)
+    else
+      panel(136,267,208,45,radius,card)
+      centered(240,270,"Return Orig",sub,small)
+      centered(240,287,fit(valueText(f.startField or f,f.start),198,bold),fg,bold)
+    end
     key(352,267,118,45,"Done",true)
   end
   function desk.value(f,x,x0,w)
@@ -3843,20 +5374,28 @@ do
     local s,l=style,letter
     style,letter=a.style,a.letter
     pick()
-    top("Appearance","SD CARD")
-    logo(14,65,bg,accent,second)
-    label(92,69,"THEME   "..a.style.." / 14",a.index==1 and accent or sub,small)
-    label(91,88,names[a.style],fg,mid)
-    key(311,68,70,52,"<",a.index==1)
-    key(397,68,73,52,">",a.index==1)
+    top("Appearance","")
+    key(315,8,155,41,demo.active and "Exit Demo" or "Start Demo",a.index==7)
+    logo(14,62,bg,accent,second)
+    label(90,65,string.format("THEME    %02d / 14",style),a.index==1 and accent or sub,small)
+    label(89,84,names[style],fg,mid)
+    local browsing=a.browse or a.edit and a.index==1
+    right(466,69,"Tap or slide to preview",sub,small)
+    right(466,91,browsing and "Wheel   /   ENT to finish" or a.index==1 and "ENT to browse" or "",accent,small)
     for i,c in ipairs(colors) do
       local x=10+(i-1)*33
-      if a.style==i then panel(x,132,30,27,6,fg) end
-      panel(x+2,134,26,23,5,c[1])
-      panel(x+6,139,18,13,4,c[4])
+      if style==i then panel(x,123,30,39,6,fg) end
+      panel(x+2,125,26,35,5,c[1])
+      panel(x+5,129,20,27,4,c[4])
+      if style==i then
+        for n=0,1 do
+          line(x+9,142+n,x+13,146+n,c[6])
+          line(x+13,146+n,x+21,137+n,c[6])
+        end
+      end
     end
     label(13,164,"LOGO",sub,small)
-    right(467,164,a.edit and "Turn to change   /   ENT to finish" or "A - Z",second,small)
+    right(467,164,a.edit and a.index>1 and "Turn to change   /   ENT to finish" or "A - Z",second,small)
     for i=0,3 do
       local x=10+i*116
       local hot=a.index==i+2
@@ -3868,7 +5407,7 @@ do
     end
     key(10,267,152,44,"Cancel")
     key(170,267,140,44,"Default")
-    key(318,267,152,44,"Save",a.index==6)
+    key(318,267,152,44,demo.active and "Apply in Demo" or "Save",a.index==6)
     style,letter=s,l
   end
 end
@@ -3881,7 +5420,7 @@ local function allowed(i)
   if f.locked then
     return dialog("Read only",{f.name.."    "..valueText(f),"This value cannot be edited here."},nil,nil,listing)
   end
-  if pages[ui.pageId].single and changed(ui.fields)>0 and f.start==f.value then
+  if pages[ui.pageId].single and changed(ui.fields)>0 and not modified(f) then
     return alert("One change per save",{"Save or reset the edited item first."},listing)
   end
   return true
@@ -3903,13 +5442,50 @@ local function stepValue(dir)
   elseif not f.choices then ui.edit=math.max(f.min,math.min(f.max,v)) end
   dirty=true
 end
+-- A type switch changes the units and limits of all three axes together.
+local function rateChange(t)
+  local f=ui.fields[1]
+  if t==f.value then return listing() end
+  local restore=t==f.start
+  dialog("Change rate type?",{
+    valueText(f).."   >   "..valueText(f,t),
+    restore and "Restore the original three axes?" or "Reset all axes to TX Lua defaults?",
+    "Replaces edits to roll, pitch and yaw.",
+    "Throttle stays. Review before saving."
+  },function()
+    local fields,why=pages[2].switch(ui.raw,ui.fields,t)
+    if not fields then return alert("Check rates",{why},listing) end
+    ui.fields=fields
+    listing()
+  end,"Change",listing)
+end
+local function resetField(i,detail)
+  local f=ui.fields[i]
+  if f.startField then return rateChange(ui.fields[1].start) end
+  if detail then ui.edit=f.start
+  elseif ui.pageId==2 and i==1 then return rateChange(f.start)
+  else f.value,f.xy=f.start,f.startXY end
+  dirty=true
+end
+local function moveOSD(detail)
+  if not allowed(ui.index) then return end
+  local f=ui.fields[ui.index]
+  local lo,hi,bottom,rows=pages[5].bounds(ui.raw,ui.index)
+  local x,y=pages[5].coord(f.xy)
+  ui.pos={lo=lo,hi=hi,bottom=bottom,rows=rows,x=x,y=y,axis=1,detail=detail}
+  view("position")
+end
 local function inline(i,kind,n,t)
   if not allowed(i) then return end
   local f=ui.fields[i]
   ui.index,ui.review,dirty=i,false,true
   if kind=="adjust" then
-    ui.edit=f.value stepValue(n) f.value=ui.edit ui.edit=nil
-  elseif kind=="set" then f.value=n
+    ui.edit=f.value stepValue(n)
+    if ui.pageId==2 and i==1 then return rateChange(ui.edit) end
+    f.value=ui.edit ui.edit=nil
+  elseif kind=="set" then
+    if ui.pageId==2 and i==1 then return rateChange(n) end
+    f.value=n
   elseif kind=="toggle" then
     local mask=2^(n-1)
     f.value=f.value+(floor(f.value/mask)%2==1 and -mask or mask)
@@ -3946,14 +5522,37 @@ local function dispatch(event,touch)
       end
     end
   elseif ui.view=="busy" then
-    if not fc.writing and (back or pressed(145,257,190,48)) then fc.reset() end
+    if not fc.writing and (back or ui.preview and (pressed(10,7,72,39) or pressed(350,260,120,50))
+        or not ui.preview and pressed(145,257,190,48)) then
+      if ui.opening then
+        bus.reset(true)
+        fc.next,fc.pending,fc.delay,fc.optional=nil,nil,nil,nil
+        home()
+      else fc.reset(true) end
+    end
   elseif ui.view=="design" then
-    design.input(back,enter,scroll,page,pressed,x,y,event==EVT_VIRTUAL_ENTER_LONG)
+    design.input(back,enter,scroll,page,pressed,x,y,event==EVT_VIRTUAL_ENTER_LONG,swipe)
   elseif ui.view=="home" then
-    if back or tap and contains(12,x,y) then return 1 end
+    if ui.more then
+      if back or page~=0 or pressed(5,4,91,48) or pressed(0,277,225,43) then
+        ui.more,dirty=nil,true
+      elseif scroll~=0 then ui.more,dirty=11+(ui.more-11+scroll)%(#menu-10),true
+      elseif enter then fc.open(ui.more)
+      elseif tap then
+        for i=11,#menu do
+          local r=ui.moreHits[i]
+          if pressed(r[1],r[2],r[3],r[4]) then fc.open(i) break end
+        end
+      end
+      return 0
+    end
+    if back or tap and contains(12,x,y) then
+      if demo.active then return fc.leaveDemo() end
+      return 1
+    end
     if event==EVT_VIRTUAL_ENTER_LONG or tap and contains(11,x,y) then
       design.start()
-    elseif page~=0 then cycle(page)
+    elseif page~=0 or pressed(316,260,164,60) then ui.more,dirty=11,true
     elseif scroll~=0 then focus=(focus-1+scroll)%10+1 dirty=true
     elseif enter then fc.open(focus)
     elseif tap then
@@ -3970,7 +5569,7 @@ local function dispatch(event,touch)
         dialog("Discard edits?",{"The FC has not been changed."},home,"Discard",listing)
       else home() end
     elseif event==EVT_VIRTUAL_ENTER_LONG then
-      if not ui.review then ui.fields[ui.index].value=ui.fields[ui.index].start dirty=true end
+      if not ui.review then resetField(ui.index) end
     elseif scroll~=0 then desk.move(scroll)
     elseif enter then
       if ui.review then review() else startEdit(ui.index) end
@@ -3990,7 +5589,8 @@ local function dispatch(event,touch)
             end
           elseif kind=="reset" then
             ui.index,ui.review,dirty=i,false,true
-            ui.fields[i].value=ui.fields[i].start
+            resetField(i)
+          elseif kind=="position" then moveOSD(false)
           elseif kind=="review" then review()
           elseif kind=="edit" then startEdit(i)
           elseif kind then inline(i,kind,kind=="rail" and x or n,t)
@@ -4008,13 +5608,48 @@ local function dispatch(event,touch)
       elseif ui.review and compactLCD then desk.move(page)
       elseif #ui.groups>1 then desk.page(page) end
     end
+  elseif ui.view=="position" then
+    local p,f=ui.pos,ui.fields[ui.index]
+    if back or pressed(10,267,118,45) then
+      ui.pos=nil
+      if p.detail then view("edit") else listing() end
+    elseif enter or pressed(352,267,118,45) then
+      local xy=p.x%32+32*p.y+1024*floor(p.x/32)
+      if xy~=f.startXY and (p.x<p.lo or p.x>p.hi or p.y>p.bottom) then
+        return alert("Outside grid",{"Choose a position in the active area."},
+          function() ui.dialog=nil view("position") end)
+      end
+      f.xy=xy
+      if p.detail then f.value=ui.edit end
+      listing()
+    elseif event==EVT_VIRTUAL_ENTER_LONG or pressed(136,267,208,45) then
+      p.x,p.y=pages[5].coord(f.startXY)
+    elseif pressed(350,60,120,48) then p.axis=1
+    elseif pressed(350,114,120,48) then p.axis=2
+    elseif pressed(10,60,330,11*p.rows) or (swipe and swipe.startX and swipe.startY and
+        swipe.startX>=10 and swipe.startX<340 and swipe.startY>=60 and swipe.startY<60+11*p.rows
+        and swipe.x and swipe.y) then
+      p.x=math.max(p.lo,math.min(p.hi,floor((touch.x-10)/11)))
+      p.y=math.max(0,math.min(p.bottom,floor((touch.y-60)/11)))
+    elseif page~=0 then p.axis=3-p.axis
+    else
+      local delta=scroll~=0 and scroll or pressed(350,168,55,52) and -1 or pressed(413,168,57,52) and 1 or 0
+      if delta~=0 then
+        if p.axis==1 then p.x=math.max(p.lo,math.min(p.hi,p.x+delta))
+        else p.y=math.max(0,math.min(p.bottom,p.y+delta)) end
+      end
+    end
+    dirty=true
   elseif ui.view=="edit" then
     local f=ui.fields[ui.index]
     local many=not f.choices and (f.max-f.min)>10*f.step
     if back or pressed(10,9,77,39) or pressed(10,267,118,45) then listing()
-    elseif enter or pressed(352,267,118,45) then f.value=ui.edit listing()
+    elseif enter or pressed(352,267,118,45) then
+      if ui.pageId==2 and ui.index==1 then rateChange(ui.edit)
+      else f.value=ui.edit listing() end
+    elseif ui.pageId==5 and (page~=0 or pressed(92,190,296,48)) then moveOSD(true)
     elseif pressed(136,267,208,45) or event==EVT_VIRTUAL_ENTER_LONG then
-      ui.edit=f.start dirty=true
+      resetField(ui.index,true)
     elseif scroll~=0 then stepValue(scroll)
     elseif pressed(10,105,69,71) then stepValue(-1)
     elseif pressed(401,105,69,71) then stepValue(1)
@@ -4045,6 +5680,7 @@ local function dispatch(event,touch)
   return 0
 end
 local function init()
+  fc.stopDemo()
   letter=type(LOGO)=="string" and string.upper(LOGO) or ""
   if #letter~=4 or not string.match(letter,"^[A-Z]+$") then letter="ACRO" end
   style=render[THEME] and THEME or 1
@@ -4055,15 +5691,34 @@ local function init()
   ui.lastDraw,ui.state=-100,nil
   ui.held=nil
   fc.blocked,fc.lock,fc.uncertain=nil,nil,nil
+  fc.cold,fc.guard,fc.inFlight=true,nil,nil
+  fc.attempted,fc.linkSince=nil,nil
+  tele.seenFM=nil
   fc.reset()
   tele.discover()
-  view("flight")
 end
 local function run(event,touch)
   local now=getTime()
   local old=ui.view
-  tele.update(now)
-  fc.tick(now)
+  sensors.update(now)
+  if demo.active then
+    -- A newly connected aircraft or a live flight takes priority. Never
+    -- deliver a demo gesture to the real tool, even if both show Home.
+    local state=sensors.state
+    if state=="ARMED" or state=="FAILSAFE" or state=="UNKNOWN"
+        or (state~="NO LINK")~=demo.linked or (sensors.seenFM and state=="NO FM") then
+      fc.stopDemo()
+      event,touch=0,nil
+      if state=="ARMED" or state=="FAILSAFE" or state=="UNKNOWN" then fc.tick(now)
+      else dialog("Demo ended",{"Radio link changed.","Virtual aircraft cleared.","No demo changes were sent."}) end
+    else
+      -- Bound local work on smaller radios, without simulating RF timing.
+      for i=1,4 do
+        fc.tick(now)
+        if not fc.pending and not fc.delay then break end
+      end
+    end
+  else fc.tick(now) end
   -- Color EdgeTX sends ENTER on release even after ENTER_LONG. The Lua
   -- killEvents API excludes ENTER. Consume only that release, even if a
   -- view transition occurred while the encoder was held down.
@@ -4073,11 +5728,14 @@ local function run(event,touch)
     event,ui.held=0,nil
   end
   -- Never send the tap that opened a page to its first control.
-  if ui.view==old and event~=0 and dispatch(event,virtualTouch(touch))==1 then return 1 end
+  if ui.view==old and event~=0 then
+    if dispatch(event,virtualTouch(touch))==1 then return 1 end
+    if old=="home" and ui.view=="busy" then fc.startRead() end
+  end
   local since=now-ui.lastDraw
   local needs=(ui.view=="flight" or ui.view=="status") and (since>=20 or ui.state~=tele.state)
-    or ui.view=="busy" and since>=10
-    or ui.view=="home" and since>=50 and (ui.v~=tele.v or ui.lq~=tele.lq)
+    or ui.view=="busy" and not ui.preview and not ui.progress and since>=10
+    or ui.view=="home" and (ui.state~=tele.state or since>=50 and (ui.v~=tele.v or ui.lq~=tele.lq))
   if dirty or needs or since<0 then
     if ui.view=="design" then design.draw() else draw() end
     ui.lastDraw,ui.state,ui.v,ui.lq=now,tele.state,tele.v,tele.lq

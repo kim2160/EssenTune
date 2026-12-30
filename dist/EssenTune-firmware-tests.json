@@ -1,0 +1,226 @@
+{
+  "environment": "EdgeTX 2.12.6 PC simulators, mock CRSF peer and virtual SD. No physical FC, RF or flash.",
+  "tool_sha256": "696961338a46ff42b5fde2eb9342dfaf0701f9b6441ed9e6872f5cae5c044d4d",
+  "versions_in_connection_order": {
+    "1.46": "4.5.1",
+    "1.47": "2025.12.5",
+    "1.48": "2026.6.2",
+    "1.49": "2026.12.2"
+  },
+  "pages_per_version": 12,
+  "restored_slots_per_version": [
+    "Original",
+    "Previous",
+    "Custom 1",
+    "Custom 2",
+    "Custom 3"
+  ],
+  "snapshot_msp_ids": [
+    112,
+    94,
+    111,
+    92
+  ],
+  "boards": {
+    "pa01": {
+      "MSP-only": {
+        "writes_including_eeprom_by_api": {
+          "1.46": 47,
+          "1.47": 51,
+          "1.48": 51,
+          "1.49": 51
+        },
+        "matching_frames": 52
+      },
+      "FM": {
+        "writes_including_eeprom_by_api": {
+          "1.46": 47,
+          "1.47": 51,
+          "1.48": 51,
+          "1.49": 51
+        },
+        "matching_frames": 52
+      }
+    },
+    "v15": {
+      "MSP-only": {
+        "writes_including_eeprom_by_api": {
+          "1.46": 47,
+          "1.47": 51,
+          "1.48": 51,
+          "1.49": 51
+        },
+        "matching_frames": 52
+      },
+      "FM": {
+        "writes_including_eeprom_by_api": {
+          "1.46": 47,
+          "1.47": 51,
+          "1.48": 51,
+          "1.49": 51
+        },
+        "matching_frames": 52
+      }
+    },
+    "tx16s": {
+      "MSP-only": {
+        "writes_including_eeprom_by_api": {
+          "1.46": 47,
+          "1.47": 51,
+          "1.48": 51,
+          "1.49": 51
+        },
+        "matching_frames": 52
+      },
+      "FM": {
+        "writes_including_eeprom_by_api": {
+          "1.46": 47,
+          "1.47": 51,
+          "1.48": 51,
+          "1.49": 51
+        },
+        "matching_frames": 52
+      }
+    },
+    "t15": {
+      "MSP-only": {
+        "writes_including_eeprom_by_api": {
+          "1.46": 47,
+          "1.47": 51,
+          "1.48": 51,
+          "1.49": 51
+        },
+        "matching_frames": 52
+      },
+      "FM": {
+        "writes_including_eeprom_by_api": {
+          "1.46": 47,
+          "1.47": 51,
+          "1.48": 51,
+          "1.49": 51
+        },
+        "matching_frames": 52
+      }
+    },
+    "t15pro": {
+      "MSP-only": {
+        "writes_including_eeprom_by_api": {
+          "1.46": 47,
+          "1.47": 51,
+          "1.48": 51,
+          "1.49": 51
+        },
+        "matching_frames": 52
+      },
+      "FM": {
+        "writes_including_eeprom_by_api": {
+          "1.46": 47,
+          "1.47": 51,
+          "1.48": 51,
+          "1.49": 51
+        },
+        "matching_frames": 52
+      }
+    },
+    "t15h7": {
+      "MSP-only": {
+        "writes_including_eeprom_by_api": {
+          "1.46": 47,
+          "1.47": 51,
+          "1.48": 51,
+          "1.49": 51
+        },
+        "matching_frames": 52
+      },
+      "FM": {
+        "writes_including_eeprom_by_api": {
+          "1.46": 47,
+          "1.47": 51,
+          "1.48": 51,
+          "1.49": 51
+        },
+        "matching_frames": 52
+      }
+    },
+    "t22": {
+      "MSP-only": {
+        "writes_including_eeprom_by_api": {
+          "1.46": 47,
+          "1.47": 51,
+          "1.48": 51,
+          "1.49": 51
+        },
+        "matching_frames": 52
+      },
+      "FM": {
+        "writes_including_eeprom_by_api": {
+          "1.46": 47,
+          "1.47": 51,
+          "1.48": 51,
+          "1.49": 51
+        },
+        "matching_frames": 52
+      }
+    },
+    "gx15": {
+      "MSP-only": {
+        "writes_including_eeprom_by_api": {
+          "1.46": 47,
+          "1.47": 51,
+          "1.48": 51,
+          "1.49": 51
+        },
+        "matching_frames": 52
+      },
+      "FM": {
+        "writes_including_eeprom_by_api": {
+          "1.46": 47,
+          "1.47": 51,
+          "1.48": 51,
+          "1.49": 51
+        },
+        "matching_frames": 52
+      }
+    },
+    "tx15": {
+      "MSP-only": {
+        "writes_including_eeprom_by_api": {
+          "1.46": 47,
+          "1.47": 51,
+          "1.48": 51,
+          "1.49": 51
+        },
+        "matching_frames": 52
+      },
+      "FM": {
+        "writes_including_eeprom_by_api": {
+          "1.46": 47,
+          "1.47": 51,
+          "1.48": 51,
+          "1.49": 51
+        },
+        "matching_frames": 52
+      }
+    },
+    "tx16smk3": {
+      "MSP-only": {
+        "writes_including_eeprom_by_api": {
+          "1.46": 47,
+          "1.47": 51,
+          "1.48": 51,
+          "1.49": 51
+        },
+        "matching_frames": 52
+      },
+      "FM": {
+        "writes_including_eeprom_by_api": {
+          "1.46": 47,
+          "1.47": 51,
+          "1.48": 51,
+          "1.49": 51
+        },
+        "matching_frames": 52
+      }
+    }
+  }
+}

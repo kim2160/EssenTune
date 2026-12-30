@@ -3,19 +3,39 @@ local bus = {}
 do
   local FC, RADIO = 0xC8, 0xEA
   local REQ, RESP, WRITE = 0x7A, 0x7B, 0x7C
-  local seq, pending = 0, nil
+  local seq, pending, draining = 0, nil, nil
 
   function bus.busy() return pending ~= nil end
-  function bus.reset() pending = nil end
+  function bus.sentAt() return pending and pending.sentAt end
+  function bus.reset(keepReply)
+    -- Leaving a page cannot cancel a read already on the wire. Finish
+    -- consuming just that reply before the next request. No callbacks.
+    if not keepReply then draining=nil
+    elseif pending and pending.kind==REQ and pending.sentAt then draining=pending end
+    pending=nil
+  end
 
   local function byte(n)
     return type(n) == "number" and n >= 0 and n <= 255 and n % 1 == 0
   end
 
   -- nil means a read. An empty table is a write with zero data (EEPROM).
-  function bus.send(cmd, payload)
+  -- MSP_VTXTABLE_BAND is a read with one index byte, never a SET.
+  function bus.send(cmd, payload, band)
     if pending or not byte(cmd) or (payload ~= nil and type(payload) ~= "table") then
       return false
+    end
+    if cmd==230 then
+      -- MSP_MULTIPLE_MSP is confined to this pair of read-only commands.
+      -- The two input bytes are GET arguments, never an MSP write.
+      if payload or band~=nil then return false end
+      pending={cmd=230,kind=REQ,body={2,230,160,150,bit32.bxor(2,230,160,150)},pos=1}
+      return true
+    end
+    if cmd==137 or band~=nil then
+      if cmd~=137 or payload or not byte(band) or band<1 or band>8 then return false end
+      pending={cmd=cmd,kind=REQ,body={1,cmd,band,bit32.bxor(1,cmd,band)},pos=1}
+      return true
     end
     local n = payload and #payload or 0
     if n > 192 then return false end -- BF 4.5.1 MSP_TLM_INBUF_SIZE
@@ -35,53 +55,49 @@ do
     return true
   end
 
-  local function finish(data, err)
-    local cmd = pending.cmd
-    pending = nil
-    return cmd, data, err
+  local function finish(p, data, err)
+    return p.cmd, data, err
   end
 
   -- EdgeTX verifies and strips the outer CRC. BF's MSPv1 responses have
   -- no inner XOR. Count the declared bytes only, ignoring final padding.
   local function receive(p, d, now)
     local h = d[3]
-    if not byte(h) or #d > 60 then return finish(nil, "MSP frame") end
+    if not byte(h) or #d > 60 then return finish(p, nil, "MSP frame") end
     if bit32.band(h, 0x60) ~= 0x20 then return end
     local i, s = 4, h % 16
     if bit32.btest(h, 0x10) then
-      if not byte(d[4]) or not byte(d[5]) then return finish(nil, "MSP header") end
+      if not byte(d[4]) or not byte(d[5]) then return finish(p, nil, "MSP header") end
       if d[5] ~= p.cmd then return end
-      if p.rx then return finish(nil, "MSP restart") end
+      if p.rx then return finish(p, nil, "MSP restart") end
       p.rx, p.size, i = {}, d[4], 6
       if p.size == 255 then -- MSPv1 jumbo reply
-        if not byte(d[6]) or not byte(d[7]) then return finish(nil, "MSP length") end
+        if not byte(d[6]) or not byte(d[7]) then return finish(p, nil, "MSP length") end
         p.size, i = d[6] + 256*d[7], 8
-        if p.size < 255 or p.size > 320 then return finish(nil, "MSP length") end
+        if p.size < 255 or p.size > 320 then return finish(p, nil, "MSP length") end
       end
     elseif not p.rx then
       return -- continuation of an old reply
     elseif s ~= p.nextSeq then
-      return finish(nil, "MSP sequence")
+      return finish(p, nil, "MSP sequence")
     end
-    if h >= 128 then return finish(nil, "FC rejected") end
-    if i > #d and #p.rx < p.size then return finish(nil, "MSP short") end
+    if h >= 128 then return finish(p, nil, "FC rejected") end
+    if i > #d and #p.rx < p.size then return finish(p, nil, "MSP short") end
     for j = i, math.min(#d, i + p.size - #p.rx - 1) do
-      if not byte(d[j]) then return finish(nil, "MSP byte") end
+      if not byte(d[j]) then return finish(p, nil, "MSP byte") end
       p.rx[#p.rx+1] = d[j]
     end
-    if #p.rx == p.size then return finish(p.rx) end
+    if #p.rx == p.size then return finish(p, p.rx) end
     p.nextSeq, p.last = (s+1) % 16, now
   end
 
-  function bus.tick(now)
-    local p = pending
-    if not p then return end
+  local function tick(p, now)
     if not crossfireTelemetryPush or not crossfireTelemetryPop then
-      return finish(nil, "No CRSF")
+      return finish(p, nil, "No CRSF")
     end
     p.last = p.last or now
     if now - p.last >= 200 or now < p.last then
-      return finish(nil, p.rx and "Incomplete MSP reply" or "MSP timeout")
+      return finish(p, nil, p.rx and "Incomplete MSP reply" or "MSP timeout")
     end
 
     -- Drain stale responses before starting, then wait until the whole
@@ -103,10 +119,23 @@ do
     local stop = math.min(p.pos + 6, #p.body)
     for i = p.pos, stop do frame[#frame+1] = p.body[i] end
     local queued = crossfireTelemetryPush(p.kind, frame)
-    if queued == nil then return finish(nil, "No CRSF") end
+    if queued == nil then return finish(p, nil, "No CRSF") end
     if queued then
       seq, p.pos, p.last = (seq+1) % 16, stop+1, now
-      if stop == #p.body then p.body = nil end
+      if stop == #p.body then p.body, p.sentAt = nil, now end
     end
+  end
+  function bus.tick(now)
+    if draining then
+      local old,data=tick(draining,now)
+      if old then draining=nil end
+      -- Never deliver this as the pending response. A late status may
+      -- still veto a reconnect, but can never establish disarm.
+      return nil,nil,nil,old,data
+    end
+    if not pending then return end
+    local cmd,data,err = tick(pending,now)
+    if cmd then pending=nil end
+    return cmd,data,err
   end
 end

@@ -14,7 +14,20 @@ PAGES = ["홈", "Status", "Profiles", "Rates", "Tuning", "VTX", "OSD", "PIDs",
          "Filters", "Back up · 백업 슬롯", "Restore · 복구 슬롯", "외관 설정", "ARMED · 비행",
          "PIDs · Control", "PIDs · TPA", "Custom 1 · 저장 확인", "Custom 2 · 저장 확인",
          "Custom 3 · 저장 확인"]
-EXAMPLES = {"orig": "Orig 원래 값 비교", "edit": "PID 값 편집", "review-orig": "저장 전 확인",
+RATE_TYPES = ["Betaflight", "RaceFlight", "KISS", "Actual", "Quick"]
+# The simulator starts on Actual. Tapping the active option does not open a dialog.
+DETAILS = {"rate-type": "Rates · Rate type",
+           **{f"rate-{i}": f"Rates · {name} 변경 확인"
+              for i, name in enumerate(RATE_TYPES) if name != "Actual"},
+           "osd-position": "OSD · 위치 편집"}
+MORE = {"more": "추가 설정", "m11-1": "GPS Rescue · Return", "m11-2": "GPS Rescue · Approach",
+        "m11-3": "GPS Rescue · Throttle", "m11-4": "GPS Rescue · Read only",
+        "m12-1": "GPS PIDs · Throttle", "m12-2": "GPS PIDs · Velocity",
+        "m13-1": "Battery", "m14-1": "Failsafe · Stage 2", "m14-2": "Failsafe · Landing",
+        "m15-1": "Receiver · Sticks", "m15-2": "Receiver · Smoothing"}
+DEMOS = {"demo-home": "데모 · Nova 5", "demo-more": "데모 · 추가 설정",
+         "demo-battery": "데모 · VBAT Scale", "demo-exit": "데모 · 종료 확인"}
+EXAMPLES = {"orig": "Return Orig · 원래 값 비교", "edit": "PID 값 편집", "review-orig": "Change Review · 저장 전 확인",
             "rates-edit": "회전 속도", "throttle": "스로틀", "tuning-edit": "슬라이더",
             "filter-edit": "필터 선택", "osd-edit": "OSD 표시", "vtx-edit": "VTX 채널",
             "profile-edit": "프로필", "backup": "첫 수동 백업", "replace": "Custom 1 덮어쓰기",
@@ -52,10 +65,17 @@ def bundle():
         names = [f"theme{n}", *(f"t{n}-m{i}" for i in range(1, 11)),
                  f"t{n}-design", f"t{n}-armed", f"t{n}-pid2", f"t{n}-pid3",
                  *(f"t{n}-custom{i}" for i in range(1, 4)),
+                 *(f"t{n}-{name}" for name in DETAILS),
+                 *(f"t{n}-{name}" for name in MORE),
+                 *(f"t{n}-{name}" for name in DEMOS),
                  *(f"t{n}-{name}" for name in extras)]
         screens.append([image(name) for name in names])
-    return dict(themes=THEMES, pages=PAGES, examples=list(extras.values()), errorStart=len(EXAMPLES),
-                examplePages={name: i for i, name in enumerate(extras, len(PAGES))},
+    pages = PAGES + list(DETAILS.values()) + list(MORE.values()) + list(DEMOS.values())
+    return dict(themes=THEMES, pages=pages, secondHome=len(PAGES)+len(DETAILS),
+                demoHome=len(pages)-len(DEMOS),
+                rateTypes=RATE_TYPES, details={name: i for i, name in enumerate(DETAILS, len(PAGES))},
+                examples=list(extras.values()),
+                errorStart=len(EXAMPLES), examplePages={name: i for i, name in enumerate(extras, len(pages))},
                 boxes=boxes, screens=screens)
 
 
@@ -82,12 +102,12 @@ button,select{cursor:pointer;border:1px solid var(--line);background:#1d1d22;col
 button:hover,select:hover{background:#2b2b31;border-color:#686873}
 :focus-visible{outline:3px solid var(--pink);outline-offset:2px}
 button[aria-pressed=true]{background:#321e2b;border-color:var(--pink);color:var(--pink)}
-.arrow{width:38px;padding:0;font-size:23px}
 #current{font-size:17px;font-weight:700;min-width:126px;text-align:center}
 #number{color:var(--pink);margin-right:7px}
-#menu{width:194px}
+#menu{width:clamp(144px,15vw,194px)}
 #home{color:var(--pink)}
-.bar{margin-bottom:14px}
+.bar{margin-bottom:14px;flex-wrap:wrap}
+.bar button{white-space:nowrap}
 .stage{position:relative;width:min(100%,960px);margin:auto;box-shadow:0 12px 30px #0004;isolation:isolate}
 #screen{width:100%;height:auto;display:block;image-rendering:pixelated}
 #targets{position:absolute;inset:0}
@@ -133,10 +153,9 @@ h1{font-size:19px;white-space:nowrap}.meta{font-size:10px;text-align:right}.capt
 <div class="meta">T22 SIMULATOR &nbsp; / &nbsp; 480 × 320</div></header>
 <div class="layout"><section aria-label="화면 미리보기">
 <div class="bar">
-<div class="group"><button id="prev" class="arrow" aria-label="이전 테마">‹</button>
 <div id="current"><span id="number" class="idx" style="display:inline"></span><span id="name"></span></div>
-<button id="next" class="arrow" aria-label="다음 테마">›</button></div>
-<div class="group"><button id="home">홈</button><select id="menu" aria-label="미리보기 화면"></select>
+<div class="group"><button id="home">홈</button><button id="settings">추가 설정</button>
+<select id="menu" aria-label="미리보기 화면"></select>
 <button id="fly">ARMED</button></div></div>
 <div class="stage"><img id="screen" width="480" height="320" alt=""><div id="targets"></div>
 <div id="stopped" hidden><strong>도구를 종료했습니다.</strong><button id="reopen">다시 열기</button></div></div>
@@ -149,14 +168,27 @@ h1{font-size:19px;white-space:nowrap}.meta{font-size:10px;text-align:right}.capt
 </main>
 <script>
 'use strict';
-const {themes,pages,examples,errorStart,examplePages:ex,boxes,screens}=__DATA__;
+const {themes,pages,secondHome,demoHome,rateTypes,details,examples,errorStart,examplePages:ex,boxes,screens}=__DATA__;
+const demoMore=demoHome+1, demoBattery=demoHome+2, demoExit=demoHome+3;
+const nextPage=[316,260,164,60], previousPage=[0,277,225,43];
 const el=id=>document.getElementById(id);
 const menu=el('menu'), labels=pages.concat(examples), pid=[7,13,14];
+const typePicker=details['rate-type'], position=details['osd-position'];
+const rates=[3,ex.throttle,typePicker];
+const rateDialogs=rateTypes.map((_,i)=>details['rate-'+i]);
+const settings=[
+  ['GPS Rescue',4],['GPS PIDs',2],['Battery',1],['Failsafe',2],['Receiver',2]
+].map(([name,count])=>{
+  const first=pages.findIndex(s=>s===name||s.startsWith(name+' · '));
+  return {name,group:Array.from({length:count},(_,i)=>first+i)};
+});
+const activeSettings=page=>settings.find(s=>s.group.includes(page));
+const pageGroup=page=>pid.includes(page)?pid:rates.includes(page)?rates:activeSettings(page)?.group;
 const slots=['Original','Previous','Custom 1','Custom 2','Custom 3'];
 const restoreList=ex['restore-slots'], restoreDialogs=[ex.restore,ex['restore-previous'],ex['restore-custom1']];
 const backupDialogs=[15,16,17,ex.backup,ex.replace];
 const num=n=>String(n+1).padStart(2,'0');
-let t, p;
+let t, p, appearanceBase;
 function button(parent,title,action){
   const b=document.createElement('button');
   b.textContent=title;
@@ -170,7 +202,9 @@ function options(label,names,base){
   names.forEach((s,i)=>group.append(new Option(s,base+i)));
   menu.append(group);
 }
-options('메뉴와 설정',pages,0);
+options('메뉴와 설정',pages.slice(0,secondHome),0);
+options('두 번째 홈',pages.slice(secondHome,demoHome),secondHome);
+options('데모 모드',pages.slice(demoHome),demoHome);
 options('기능 예시',examples.slice(0,errorStart),pages.length);
 options('오류 예시',examples.slice(errorStart),pages.length+errorStart);
 const cards=themes.map((s,i)=>{
@@ -193,18 +227,27 @@ function stop(){
   el('stopped').hidden=false;
   el('hint').textContent='다시 열기를 누르면 선택한 테마의 홈 화면으로 돌아갑니다.';
   el('home').setAttribute('aria-pressed','false');
+  el('settings').setAttribute('aria-pressed','false');
   el('fly').setAttribute('aria-pressed','false');
   more.forEach(b=>b.setAttribute('aria-pressed','false'));
   menu.value='';
   el('reopen').focus({preventScroll:true});
 }
-function movePID(dir){
-  show(t,pid[(pid.indexOf(p)+dir+pid.length)%pid.length]);
+function moveGroup(group,dir){
+  show(t,group[(group.indexOf(p)+dir+group.length)%group.length]);
 }
 function backPage(){
+  if(p===demoHome)return demoExit;
+  if(p===demoExit||p===demoMore)return demoHome;
+  if(p===demoBattery)return demoMore;
+  if(activeSettings(p))return secondHome;
+  if(rateDialogs.includes(p))return typePicker;
+  if(p===position)return 6;
   return backupDialogs.includes(p)?9:restoreDialogs.includes(p)?restoreList:0;
 }
 function show(theme,page){
+  if(page===11&&p!==11)appearanceBase=t;
+  if(page>=demoHome&&page<=demoExit&&!(p>=demoHome&&p<=demoExit)&&p!==11)appearanceBase=t;
   el('stopped').hidden=true;
   el('screen').removeAttribute('aria-hidden');
   t=(theme+themes.length)%themes.length;
@@ -218,6 +261,8 @@ function show(theme,page){
   cards.forEach((b,i)=>pressed(b,t===i));
   more.forEach((b,i)=>pressed(b,p===pages.length+i));
   pressed(el('home'),p===0);
+  const section=activeSettings(p);
+  pressed(el('settings'),p===secondHome||!!section);
   pressed(el('fly'),p===12);
   el('targets').replaceChildren();
   const home=()=>show(t,0);
@@ -228,12 +273,69 @@ function show(theme,page){
     hit(b[11],'기체 이름 · 외관 설정',()=>show(t,11));
     hit(b[12],'EXIT · 도구 종료',stop);
     for(let i=1;i<=10;i++)hit(b[i],pages[i],()=>show(t,i));
-    hint='기체명은 외관 설정, 로고는 다음 테마, EXIT는 도구 종료입니다.';
-  }else if(pid.includes(p)){
-    hit([10,7,72,39],'홈으로 돌아가기',home);
-    hit([246,7,44,39],'이전 PID 그룹',()=>movePID(-1));
-    hit([426,7,44,39],'다음 PID 그룹',()=>movePID(1));
-    hint=labels[p]+'　상단 화살표나 Page Up·Down으로 PID 그룹을 전환하세요.';
+    hit(nextPage,pages[secondHome],()=>show(t,secondHome));
+    hint='오른쪽 아래 페이지 번호로 추가 설정을, 기체명으로 외관 설정과 데모를 열 수 있습니다.';
+  }else if(p===11){
+    const cancel=()=>show(appearanceBase,0);
+    hit([10,9,77,39],'홈으로 돌아가기',cancel);
+    hit([315,7,155,42],'Start Demo',()=>show(t,demoHome));
+    themes.forEach((name,i)=>hit([10+i*33,120,i===13?31:33,46],name,()=>show(i,11)));
+    hit([10,267,152,44],'Cancel',cancel);
+    hit([170,267,140,44],'Default',()=>show(0,11));
+    hit([318,267,152,44],'Save',home);
+    hint='색상표에서 테마를 고르세요. Start Demo를 누르면 가상 기체의 화면을 볼 수 있습니다.';
+  }else if(p===demoHome){
+    hit(boxes[t][12],'EXIT · 데모 종료',()=>show(t,demoExit));
+    hit(nextPage,pages[demoMore],()=>show(t,demoMore));
+    hint='데모 화면 예시입니다. 오른쪽 아래에서 두 번째 페이지를 열거나 EXIT로 종료해 보세요.';
+  }else if(p===demoMore){
+    const goBack=()=>show(t,demoHome);
+    hit([5,4,91,48],'데모 홈',goBack);
+    hit(previousPage,'PAGE · 데모 홈',goBack);
+    hit([10,131,224,65],'Battery',()=>show(t,demoBattery));
+    hint='Battery를 누르면 전압 보정값을 바꾼 예시를 볼 수 있습니다.';
+  }else if(p===demoBattery){
+    hit([10,7,72,39],'데모 추가 설정으로 돌아가기',()=>show(t,demoMore));
+    hint='VBAT Scale을 110에서 111로 변경한 예시입니다. Back으로 돌아가세요.';
+  }else if(p===demoExit){
+    hit([10,267,226,45],'Cancel',()=>show(t,demoHome));
+    hit([245,267,225,45],'Exit Demo',()=>show(appearanceBase,0));
+    hint='Exit Demo를 누르면 데모를 시작하기 전의 테마로 돌아갑니다.';
+  }else if(p===secondHome){
+    hit([5,4,91,48],'홈으로 돌아가기',home);
+    hit(previousPage,'PAGE · 홈으로 돌아가기',home);
+    settings.forEach(({name,group},i)=>{
+      hit([10+i%2*236,58+Math.floor(i/2)*73,i===4?460:224,65],name,()=>show(t,group[0]));
+    });
+    hint='확인할 설정을 선택하세요. Home 또는 Page Up으로 첫 화면에 돌아갑니다.';
+  }else if(pageGroup(p)){
+    const group=pageGroup(p);
+    const name=section?section.name:group===rates?'Rates':'PID';
+    hit([10,7,72,39],section?'추가 설정으로 돌아가기':'홈으로 돌아가기',()=>show(t,backPage()));
+    if(group.length>1){
+      hit([246,7,44,39],'이전 '+name+' 그룹',()=>moveGroup(group,-1));
+      hit([426,7,44,39],'다음 '+name+' 그룹',()=>moveGroup(group,1));
+      hint=labels[p]+'　상단 화살표나 Page Up·Down으로 그룹을 전환하세요.';
+    }else hint=labels[p]+'　Back 또는 Esc를 누르면 추가 설정으로 돌아갑니다.';
+    if(p===typePicker){
+      rateTypes.forEach((type,i)=>{
+        hit([10+i%3*156,82+Math.floor(i/3)*60,148,52],type,()=>{
+          if(rateDialogs[i]!==undefined)show(t,rateDialogs[i]);
+          else el('hint').textContent=type+'은 현재 선택한 방식입니다.';
+        });
+      });
+      hint='현재 방식은 Actual입니다. 다른 방식을 누르면 변경 확인 화면을 볼 수 있습니다.';
+    }
+  }else if(rateDialogs.includes(p)){
+    hit([0,0,480,320],'Rate type으로 돌아가기',()=>show(t,typePicker));
+    hint='변경 확인 화면입니다. 화면을 누르면 설정을 바꾸지 않고 방식 선택으로 돌아갑니다.';
+  }else if(p===6){
+    hit([10,7,72,39],'Back · 홈으로 돌아가기',home);
+    hit([246,79,224,112],labels[position],()=>show(t,position));
+    hint='오른쪽 배치도를 누르면 배터리 표시의 위치 편집 화면을 볼 수 있습니다.';
+  }else if(p===position){
+    hit([0,0,480,320],'OSD로 돌아가기',()=>show(t,6));
+    hint='위치 편집 예시입니다. 화면을 누르면 변경 없이 OSD로 돌아갑니다.';
   }else if(p===9||p===10||p===restoreList){
     hit([10,9,77,39],'Back · 홈으로 돌아가기',home);
     const saving=p===9;
@@ -261,9 +363,8 @@ function show(theme,page){
   el('hint').textContent=hint;
 }
 el('reopen').onclick=()=>{show(t,0);el('home').focus({preventScroll:true})};
-el('prev').onclick=()=>show(t-1,p);
-el('next').onclick=()=>show(t+1,p);
 el('home').onclick=()=>show(t,0);
+el('settings').onclick=()=>show(t,secondHome);
 el('fly').onclick=()=>show(t,12);
 menu.onchange=()=>{show(t,Number(menu.value));menu.blur()};
 document.addEventListener('keydown',e=>{
@@ -274,12 +375,17 @@ document.addEventListener('keydown',e=>{
     case 'ArrowRight':show(t+1,p);break;
     case 'ArrowUp':show(t,(p+n-1)%n);break;
     case 'ArrowDown':show(t,(p+1)%n);break;
-    case 'PageUp':case 'PageDown':
-      if(!pid.includes(p))return;
-      movePID(e.key==='PageUp'?-1:1);break;
+    case 'PageUp':case 'PageDown':{
+      if(!p||p===secondHome){show(t,p?0:secondHome);break}
+      if(p===demoHome||p===demoMore){show(t,p===demoHome?demoMore:demoHome);break}
+      const group=pageGroup(p);
+      if(!group||group.length<2)return;
+      moveGroup(group,e.key==='PageUp'?-1:1);break;
+    }
     case 'Escape':
       if(e.repeat)break;
       if(!el('stopped').hidden)el('reopen').click();
+      else if(p===11)show(appearanceBase,0);
       else if(!p||p===12||p===ex.lost)stop();
       else show(t,backPage());
       break;
@@ -289,7 +395,7 @@ document.addEventListener('keydown',e=>{
   e.preventDefault();
 });
 const requested=Number(/^#theme=(\d+)$/.exec(location.hash)?.[1]);
-show(requested>=1&&requested<=themes.length?requested-1:10,0);
+show(requested>=1&&requested<=themes.length?requested-1:0,0);
 </script></body></html>"""
 
 if __name__ == "__main__":
@@ -298,6 +404,7 @@ if __name__ == "__main__":
     docs = HERE.parent / "docs" / "screenshots"
     docs.mkdir(exist_ok=True, parents=True)
     for name, screen in {
+        "appearance": "t1-design",
         "pids": "t12-orig",
         "rates": "t11-rates-edit", "review": "t11-review-orig",
         "backups": "t14-full-slots", "telemetry": "t14-armed",
