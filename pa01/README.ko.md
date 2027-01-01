@@ -1,10 +1,10 @@
 # EssenTune · FlySky PA01
 
-기체 연결에는 [ESSENTUNE.lua](https://github.com/kim2160/EssenTune/releases/download/v1.2.0-beta.1/ESSENTUNE.lua) 한 파일만 필요합니다. 조종기의 `/SCRIPTS/TOOLS/ESSENTUNE.lua` 경로에 복사하세요. 320×240 화면을 감지하면 휠과 버튼으로 기체 설정 변경, 저장, 백업 5개와 복구를 조작할 수 있습니다. [설치·연결·안전 안내](../README.ko.md)와 [실행 화면 비교](../dist/EssenTune-Radios.html)를 참고하세요. ELRS·CRSF 텔레메트리와 MSP가 필요합니다. 시뮬레이터로 검증했고 실제 RF 전송과 FC 영구 저장은 미확인입니다.
+기체 연결에는 [ESSENTUNE.lua](https://github.com/kim2160/EssenTune/releases/download/v1.2.0-beta.2/ESSENTUNE.lua) 한 파일만 필요합니다. 조종기의 `/SCRIPTS/TOOLS/ESSENTUNE.lua` 경로에 복사하세요. 320×240 화면을 감지하면 휠과 버튼으로 기체 설정 변경, 저장, 백업 5개와 복구를 조작할 수 있습니다. [설치·연결·안전 안내](../README.ko.md)와 [실행 화면 비교](../dist/EssenTune-Radios.html)를 참고하세요. ELRS·CRSF 텔레메트리와 MSP가 필요합니다. 시뮬레이터로 검증했고 실제 RF 전송과 FC 영구 저장은 미확인입니다.
 
 ## PA01 초기 화면 시안
 
-V1.2 Beta에서 설정 변경, 저장, 복구를 연습하려면 통합 도구의 **Appearance → Start Demo**를 사용하세요. 아래 자료는 개발 초기에 만든 PA01용 화면 시안입니다.
+V1.2 Beta 2에서 설정 변경, 저장, 복구를 연습하려면 통합 도구의 **Appearance → Start Demo**를 사용하세요. 아래 자료는 개발 초기에 만든 PA01용 화면 시안입니다.
 
 [14개 테마 비교](dist/PA01-Preview.html)에서 메인과 PID 편집 화면을 나란히 봅니다. 좌우 화살표로 테마를 고르고 숫자 1, 2, 3으로 PID 표, 상세 편집, 변경 검토를 전환합니다. 모든 이미지는 EdgeTX 2.12.6 PA01 PC 시뮬레이터의 320×240 LCD 출력입니다.
 

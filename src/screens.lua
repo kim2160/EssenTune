@@ -186,6 +186,9 @@ draw=function()
     if ui.progress then
       panel(100,156,35*ui.progress,6,3,accent)
       centered(240,182,"Initial sync   /   "..ui.progress.." of 8",sub,bold)
+    elseif ui.readGroup then
+      panel(100,156,floor(280*ui.readGroup/#group),6,3,accent)
+      centered(240,182,"Settings   /   "..ui.readGroup.." of "..#group,sub,bold)
     else
       panel(100+floor(getTime()/2)%211,156,70,6,3,accent)
       centered(240,182,demo.active and "Virtual aircraft" or fc.writing and "Keep power on. Do not arm." or "MSP   /   CRSF",sub,bold)

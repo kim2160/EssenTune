@@ -275,7 +275,7 @@ local function init()
   focus,dirty,controls=1,true,{}
   ui.craftName=unnamed
   ui.lastDraw,ui.state=-100,nil
-  ui.held=nil
+  ui.held,ui.tapGuard=nil,nil
   fc.blocked,fc.lock,fc.uncertain=nil,nil,nil
   fc.cold,fc.guard,fc.inFlight=true,nil,nil
   fc.attempted,fc.linkSince=nil,nil
@@ -315,12 +315,27 @@ local function run(event,touch)
   end
   -- Never send the tap that opened a page to its first control.
   if ui.view==old and event~=0 then
-    if dispatch(event,virtualTouch(touch))==1 then return 1 end
+    local t=virtualTouch(touch)
+    local tap=event==EVT_TOUCH_TAP and t
+    local g=ui.tapGuard
+    -- Review overlaps Save, and Save overlaps the preflight Cancel key.
+    -- Filter only rapid taps in the same spot across these transitions.
+    if not (tap and g and g.view==old and now>=g.at and now-g.at<25
+        and math.abs(t.x-g.x)<=18 and math.abs(t.y-g.y)<=18) then
+      if dispatch(event,t)==1 then return 1 end
+      if tap then
+        ui.tapGuard=nil
+        if old=="list" and ui.view=="dialog" and ui.dialog.go
+            or old=="dialog" and ui.view=="busy" then
+          ui.tapGuard={view=ui.view,at=now,x=t.x,y=t.y}
+        end
+      end
+    end
     if old=="home" and ui.view=="busy" then fc.startRead() end
   end
   local since=now-ui.lastDraw
   local needs=(ui.view=="flight" or ui.view=="status") and (since>=20 or ui.state~=tele.state)
-    or ui.view=="busy" and not ui.preview and not ui.progress and since>=10
+    or ui.view=="busy" and not ui.preview and not ui.progress and not ui.readGroup and since>=10
     or ui.view=="home" and (ui.state~=tele.state or since>=50 and (ui.v~=tele.v or ui.lq~=tele.lq))
   if dirty or needs or since<0 then
     if ui.view=="design" then design.draw() else draw() end

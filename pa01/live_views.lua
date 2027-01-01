@@ -458,6 +458,9 @@ do
     if ui.progress then
       panel(38,117,floor(244*ui.progress/8),6,3,accent)
       textIn(8,134,304,31,"Initial sync  /  "..ui.progress.." of 8",sub,bold,0)
+    elseif ui.readGroup then
+      panel(38,117,floor(244*ui.readGroup/#group),6,3,accent)
+      textIn(8,134,304,31,"Settings  /  "..ui.readGroup.." of "..#group,sub,bold,0)
     else
       panel(38+floor(getTime()/2)%189,117,56,6,3,accent)
       textIn(8,134,304,31,demo.active and "Virtual aircraft" or fc.writing and "Keep power on. Do not arm." or "MSP  /  CRSF",sub,bold,0)

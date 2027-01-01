@@ -1,10 +1,10 @@
-# EssenTune V1.2 Beta
+# EssenTune V1.2 Beta 2
 
 **꼭 필요한 튜닝을 조종기에서 바로.**
 
 EdgeTX 컬러 조종기의 터치, 휠, 버튼으로 Betaflight 설정을 조절하세요. Lua 파일 하나로 화면 크기 네 가지와 MSP API 1.46~1.49를 자동으로 인식합니다.
 
-[**ESSENTUNE.lua 다운로드**](https://raw.githubusercontent.com/kim2160/EssenTune/main/dist/ESSENTUNE.lua) · [이전 베타 릴리스 노트](https://github.com/kim2160/EssenTune/releases/tag/v1.2.0-beta.1) · [English](README.md) · [테마 14종](#테마-14종)
+[**ESSENTUNE.lua 다운로드**](https://github.com/kim2160/EssenTune/releases/download/v1.2.0-beta.2/ESSENTUNE.lua) · [릴리스 노트](https://github.com/kim2160/EssenTune/releases/tag/v1.2.0-beta.2) · [English](README.md) · [테마 14종](#테마-14종)
 
 EssenTune은 [Betaflight 공식 TX Lua Scripts 1.8.0](https://github.com/betaflight/betaflight-tx-lua-scripts/releases/tag/1.8.0)의 설정 항목과 MSP 통신 방식을 출발점으로 삼았습니다. 컬러 조종기에서 세 축의 값을 한눈에 비교하고, 터치나 휠로 편집한 뒤 변경 전후를 확인할 수 있도록 화면과 조작 방식을 새로 설계했습니다. 14종 테마, 네 글자 로고, 기체별 백업과 복구, 아밍 시 읽기 전용 계기판을 하나의 Lua 도구에 담았습니다. Betaflight 및 EdgeTX와 독립적으로 개발한 커뮤니티 프로젝트입니다.
 
@@ -15,7 +15,12 @@ EssenTune은 [Betaflight 공식 TX Lua Scripts 1.8.0](https://github.com/betafli
 > [!WARNING]
 > **지상에서 테스트하는 베타 버전입니다.** EdgeTX 2.12.6 PC 시뮬레이터와 [Betaflight 네 버전의 모의 응답](dist/EssenTune-firmware-tests.json)으로 검증했습니다. 실물 조종기, 무선 전송, FC 플래시 저장, 실제 비행은 검증하지 않았습니다. 프로펠러를 분리하고 아밍을 끈 상태에서 작업하세요. 변경 전에는 Betaflight Configurator로 전체 설정을 백업하고 아밍 전에는 도구를 종료하세요.
 
-## V1.2 Beta에서 달라진 점
+## V1.2 Beta 2에서 달라진 점
+
+- 기체 응답이 늦을 때 간헐적으로 발생하던 저장 오류를 수정했습니다. SD 백업 직후 기체 ID와 아밍 해제 상태를 다시 확인하고, 검토·저장 버튼의 연속 탭을 걸러냅니다.
+- VTX, SD OSD, Battery를 포함해 최대 13개 설정 그룹을 백업하고 복구합니다. **Beta 1에서 업데이트한 경우 백업을 새로 만드세요.**
+
+## 시작하기
 
 - **Appearance → Start Demo**에서 [가상 기체 Nova 5](#기체-없이-데모로-연습하기)로 설정 변경과 저장, 백업과 복구를 연습할 수 있습니다.
 - [두 번째 홈](#두-번째-홈)에서 GPS Rescue, GPS PIDs, Battery, Failsafe, Receiver를 엽니다. ADC 전압 센서가 보정값을 제공하면 **VBAT Scale**도 조절할 수 있습니다.
@@ -48,7 +53,7 @@ CRSF 텔레메트리와 MSP 전송을 지원하는 ExpressLRS 또는 Crossfire �
 
 ## 설치
 
-1. [**ESSENTUNE.lua**](https://raw.githubusercontent.com/kim2160/EssenTune/main/dist/ESSENTUNE.lua) 한 파일만 받아 조종기 SD 카드의 `/SCRIPTS/TOOLS/ESSENTUNE.lua` 경로에 복사하세요.
+1. [**ESSENTUNE.lua**](https://github.com/kim2160/EssenTune/releases/download/v1.2.0-beta.2/ESSENTUNE.lua) 한 파일만 받아 조종기 SD 카드의 `/SCRIPTS/TOOLS/ESSENTUNE.lua` 경로에 복사하세요.
 2. 기체를 디스암하고 EdgeTX 모델의 **Telemetry → Discover new sensors**에서 비행 모드 센서 `FM`을 확인하세요.
 3. SYS → Tools → **EssenTune**을 엽니다. 디스암 상태에서 도구가 [MSP_NAME](https://github.com/betaflight/betaflight/blob/4.5.1/src/main/msp/msp.c#L1154-L1161)으로 FC에 저장된 기체 이름을 읽습니다. 이름이 비어 있으면 [Betaflight OSD와 같은 표시 문구](https://github.com/betaflight/betaflight/blob/4.5.1/src/main/osd/osd_elements.c#L860-L868)인 `CRAFT_NAME`을 사용합니다. 이름 응답이 없을 때도 이 문구를 표시합니다. 기체에 이름을 써 넣지 않으며 백업은 FC UID로 구분합니다.
 4. **Back up**에서 빈 Custom 슬롯에 현재 튜닝 값을 저장하세요. 항목을 탭하거나 휠로 선택해 **ENT**를 누르면 편집할 수 있습니다. **Done**은 초안에 반영하고 **Change Review → Save to FC**는 기체에 저장을 요청합니다. 확인창의 기본 선택은 **Cancel**입니다.
@@ -162,7 +167,7 @@ CRSF 텔레메트리와 MSP 전송을 지원하는 ExpressLRS 또는 Crossfire �
 | Previous | FC 설정 저장 또는 복구를 실행하기 직전 | 직전 상태로 갱신합니다. Previous를 복구하면 두 상태가 서로 바뀝니다. |
 | Custom 1, 2, 3 | Back up에서 사용자가 선택하고 확인한 시점 | 이미 저장된 슬롯은 Replace로 한 번 더 확인합니다. 편집 중인 값을 넣으려면 먼저 Save to FC로 저장하세요. |
 
-**새 백업으로 시작하세요.** main 브랜치의 Lua는 새 V2 형식을 사용합니다. 이전 베타 릴리스로 저장한 파일은 그대로 두고 목록에 표시하지 않습니다.
+**Beta 1에서 업데이트했다면 새 백업이 필요합니다.** Beta 2는 V2 백업 형식을 사용합니다. 기존 파일은 SD 카드에 남지만 Restore 목록에는 나타나지 않습니다. **Back up → Custom 1**에서 현재 기체 설정을 새로 백업하세요.
 
 - **백업 범위**는 현재 프로필에서 읽을 수 있는 최대 13개 그룹입니다. 기본·고급 PID, Rates와 레이트 방식, Filters, Tuning 슬라이더, SD OSD 18개 항목의 위치와 표시 대상, VTX, GPS Rescue, GPS PIDs, Battery, VBAT Scale, Failsafe, Receiver가 포함됩니다. 수신기 바인딩 정보는 저장하거나 덮어쓰지 않습니다.
 - **Back up**은 기체에서 다시 읽은 값을 저장합니다. 지원하지 않거나 읽을 수 없는 그룹은 건너뜁니다. 나중에 읽을 수 있게 된 그룹은 다음 FC 쓰기 직전에 Original에 처음 한 번 추가합니다. 이미 기록한 값은 유지합니다. 저장 전 전체 설정을 읽으므로 저장 시간이 늘어날 수 있습니다.

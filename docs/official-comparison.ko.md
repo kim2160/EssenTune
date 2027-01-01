@@ -1,13 +1,13 @@
 # EssenTune과 Betaflight 공식 TX Lua의 기능 비교
 
-**EssenTune V1.2 Beta**에서는 두 번째 홈에서 **GPS Rescue, GPS PIDs, Battery, Failsafe, Receiver**를 열 수 있습니다. 첫 번째 홈의 **Rates**에서 레이트 방식을 바꾸고, **OSD**에서 표시 항목의 위치를 조절할 수 있습니다. **System / Motor**와 **Trim Accelerometer**는 지원하지 않습니다.
+**EssenTune V1.2 Beta 2**에서는 두 번째 홈에서 **GPS Rescue, GPS PIDs, Battery, Failsafe, Receiver**를 열 수 있습니다. 첫 번째 홈의 **Rates**에서 레이트 방식을 바꾸고, **OSD**에서 표시 항목의 위치를 조절할 수 있습니다. **System / Motor**와 **Trim Accelerometer**는 지원하지 않습니다.
 
 [Betaflight TX Lua Scripts 1.8.0][release]에서 Betaflight 4.5.x(MSP API 1.46)에 해당하는 [설정 페이지 17개][pages]를 비교했습니다. 아래 표는 API 1.46 기준입니다. [1.47~1.49에서 달라진 항목](msp-versions.ko.md)은 별도로 정리했습니다. 여러 공식 페이지를 한 화면에 통합한 경우에도 공식 페이지 단위로 집계했습니다.
 
 | 기준 | 주요 설정 지원 | 일부 지원 | 미지원 |
 |---|---:|---:|---:|
 | V1.1 작업 전 | 5 | 5 | 7 |
-| V1.1 · V1.2 Beta | 10 | 5 | 2 |
+| V1.1 · V1.2 Beta 2 | 10 | 5 | 2 |
 
 공식 도구는 [FC 펌웨어의 빌드 옵션][options]에 따라 GPS 관련 두 페이지, VTX, SD OSD를 표시합니다. 실제 기체에서 열리는 페이지 수는 달라질 수 있습니다.
 

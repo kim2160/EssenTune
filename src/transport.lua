@@ -7,6 +7,11 @@ do
 
   function bus.busy() return pending ~= nil end
   function bus.sentAt() return pending and pending.sentAt end
+  -- A write is potentially irreversible once even one fragment has been
+  -- accepted by EdgeTX. Merely creating a pending request sends nothing.
+  function bus.writeStarted()
+    return pending and pending.kind==WRITE and pending.pos>1
+  end
   function bus.reset(keepReply)
     -- Leaving a page cannot cancel a read already on the wire. Finish
     -- consuming just that reply before the next request. No callbacks.

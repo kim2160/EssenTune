@@ -1,10 +1,10 @@
-# EssenTune V1.2 Beta
+# EssenTune V1.2 Beta 2
 
 **Essential tuning, right on your radio.**
 
 Adjust Betaflight settings on a color EdgeTX radio with touch, the wheel or buttons. One Lua file covers four screen sizes and automatically detects MSP API 1.46–1.49.
 
-[**Download ESSENTUNE.lua**](https://raw.githubusercontent.com/kim2160/EssenTune/main/dist/ESSENTUNE.lua) · [Earlier beta release notes](https://github.com/kim2160/EssenTune/releases/tag/v1.2.0-beta.1) · [한국어 안내](README.ko.md) · [14 themes](#14-themes)
+[**Download ESSENTUNE.lua**](https://github.com/kim2160/EssenTune/releases/download/v1.2.0-beta.2/ESSENTUNE.lua) · [Release notes](https://github.com/kim2160/EssenTune/releases/tag/v1.2.0-beta.2) · [한국어 안내](README.ko.md) · [14 themes](#14-themes)
 
 EssenTune started with the official [Betaflight TX Lua Scripts 1.8.0](https://github.com/betaflight/betaflight-tx-lua-scripts/releases/tag/1.8.0). We used its settings and MSP communication as a starting point and built a new interface for color radios. You can compare all three axes, see the original value beside each edit, review changes together and keep a separate set of backups for each aircraft.
 
@@ -15,7 +15,12 @@ EssenTune started with the official [Betaflight TX Lua Scripts 1.8.0](https://gi
 > [!WARNING]
 > **Beta for bench testing.** Tests used EdgeTX 2.12.6 PC simulators and [simulated responses for four Betaflight versions](dist/EssenTune-firmware-tests.json). Physical radios, RF transmission, flash persistence and flight behavior remain unverified. Remove propellers, keep the aircraft disarmed and make a full backup in Betaflight Configurator. Exit the tool before arming.
 
-## New in V1.2 Beta
+## New in V1.2 Beta 2
+
+- Fixed intermittent save errors when replies arrive late. EssenTune checks the aircraft ID and disarmed state again after the SD backup and filters rapid double taps on Review and Save.
+- Back up and restore up to 13 setting groups, including VTX, SD OSD and Battery. **Create a fresh backup after upgrading from Beta 1.**
+
+## Getting started
 
 - [Practice with Nova 5](#practice-without-an-aircraft) from **Appearance → Start Demo**. Try edits, saves and restores without connecting an aircraft.
 - [Open the second home page](#two-home-pages) for GPS Rescue, GPS PIDs, Battery, Failsafe and Receiver. Compatible ADC voltage sensors now expose **VBAT Scale**.
@@ -58,7 +63,7 @@ The T22 preview includes 64 native EdgeTX simulator captures per theme. Save the
 
 ## Install and try it
 
-1. Download [**ESSENTUNE.lua**](https://raw.githubusercontent.com/kim2160/EssenTune/main/dist/ESSENTUNE.lua) and copy it to `/SCRIPTS/TOOLS/ESSENTUNE.lua` on your radio’s SD card. This is the only file you need.
+1. Download [**ESSENTUNE.lua**](https://github.com/kim2160/EssenTune/releases/download/v1.2.0-beta.2/ESSENTUNE.lua) and copy it to `/SCRIPTS/TOOLS/ESSENTUNE.lua` on your radio’s SD card. This is the only file you need.
 2. With the aircraft disarmed, use **Telemetry → Discover new sensors** in the model settings. Look for **FM**, the CRSF flight mode sensor.
 3. Open **SYS → Tools → EssenTune**. Check the aircraft and the link in **Status**. A blank or unavailable craft name appears as `CRAFT_NAME`. Backups use the FC's unique ID.
 4. Try **Back up → Custom 1** first. To edit a value, tap it or turn the wheel and press **ENT**. **Done** updates the draft. **Change Review → Save to FC** requests a write. Cancel remains the default.
@@ -128,7 +133,7 @@ Direct checks are periodic and cannot detect every change between responses. Kee
 
 **Orig** is the value read when the editor opened. **Original** is the snapshot taken before the first confirmed write attempt. **Previous** tracks the state before the latest write or restore attempt. **Custom 1–3** are manual snapshots. Each set belongs to one FC UID, exact firmware version, PID and rate profile pair, and active battery profile where supported. A manual backup reads the FC. Save your edits to the FC first if you want them in the backup.
 
-**Start with a fresh backup.** The main-branch build uses the new V2 format. It leaves earlier files on the card untouched and ignores them. The older release asset uses a different format.
+**Upgrading from Beta 1?** Beta 2 uses the V2 backup format. Earlier files remain on the card but do not appear in Restore. Use **Back up → Custom 1** to save the current FC settings.
 
 **Back up** reads up to 13 groups from the active configuration. These cover PIDs, advanced PID, rates and rate type, filters, tuning sliders, SD OSD positions and visibility, VTX settings, GPS Rescue, GPS PIDs, battery thresholds and capacity, ADC voltage scale, failsafe and receiver controls. The tool shows skipped groups. If an optional group becomes available later, Original records its first available value before a write and retains previously saved groups. Full reads can make saves slower. Keep a full Configurator backup for settings outside EssenTune.
 

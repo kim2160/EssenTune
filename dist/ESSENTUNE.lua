@@ -3,7 +3,7 @@
 -- EssenTune by kim2160. Independent color UI based on the Betaflight
 -- TX Lua Scripts 1.8.0 project and Betaflight. See NOTICE.md.
 -- https://github.com/kim2160/EssenTune
-local VERSION = "V1.2 Beta"  -- EssenTune display version. Independent of the FC firmware.
+local VERSION = "V1.2 Beta 2"  -- EssenTune display version. Independent of the FC firmware.
 local LOGO = "ACRO"  -- Default only. Choose any four A-Z letters in Appearance.
 local THEME = 1      -- Pulse. Hold ENT or tap the craft name for Appearance.
 
@@ -278,6 +278,11 @@ do
 
   function bus.busy() return pending ~= nil end
   function bus.sentAt() return pending and pending.sentAt end
+  -- A write is potentially irreversible once even one fragment has been
+  -- accepted by EdgeTX. Merely creating a pending request sends nothing.
+  function bus.writeStarted()
+    return pending and pending.kind==WRITE and pending.pos>1
+  end
   function bus.reset(keepReply)
     -- Leaving a page cannot cancel a read already on the wire. Finish
     -- consuming just that reply before the next request. No callbacks.
@@ -1531,7 +1536,7 @@ local function home()
     bus.reset(true)
     fc.direct,fc.pending,fc.next,fc.delay=nil,nil,nil,nil
   end
-  ui.preview,ui.progress,ui.opening=nil,nil,nil
+  ui.preview,ui.progress,ui.opening,ui.readGroup=nil,nil,nil,nil
   ui.pageId,ui.pos=nil,nil
   ui.appearance,ui.slots=nil,nil
   ui.adv,ui.meter,ui.layout,ui.groups,ui.targets=nil,nil,nil,nil,nil
@@ -1597,7 +1602,7 @@ local function reject(reason)
   fc.direct=nil
   fc.next,fc.delay,fc.pending=nil,nil,nil
   local warn=fc.writing
-  fc.writing=nil
+  fc.writing,fc.sending,ui.readGroup=nil,nil,nil
   if warn then fc.uncertain,fc.lock=true,true end
   if warn then
     return alert("Check the aircraft",{reason or "Missing response",
@@ -1652,10 +1657,9 @@ local function request(cmd,cb,payload,band)
     end
     -- Start the response clock only once EdgeTX accepts the request.
     d.started=nil
-    d.sending=payload~=nil
   elseif not tele.safe or (payload and not tele.recent) then return reject("Flight status expired") end
   if not bus.send(cmd,payload,band) then return reject("MSP request unavailable") end
-  if payload then fc.writing=true end
+  if payload then fc.sending=true end
   fc.next,fc.pending=cb,cmd
 end
 local function getUID(data)
@@ -1971,7 +1975,7 @@ end
 function fc.reconnect()
   local d,open,previous=fc.direct,fc.readOnly,ui.view
   if fc.recovering or fc.writing or fc.lock or fc.uncertain or fc.inFlight or fc.blocked
-      or demo.active or (d and (d.after or d.sending or d.done)) then return false end
+      or fc.sending or demo.active or (d and (d.after or d.done)) then return false end
   if not open and (not d or previous=="busy" or not d.valid) then return false end
   bus.reset(true)
   fc.pending,fc.next,fc.delay,fc.optional=nil,nil,nil,nil
@@ -2007,18 +2011,23 @@ end
 -- and the potentially disruptive VTX last.
 local group={1,2,4,8,3,5,11,12,13,16,14,15,6}
 local restoreOrder={3,1,2,4,8,5,11,12,13,16,14,15,6}
-local function collect(cb)
+local function collect(cb,heading)
   local data,missing={},{}
+  waitFor(heading or "Reading settings")
   local function read(i)
     local id=group[i]
-    if not id then return cb(data,missing) end
+    if not id then
+      ui.readGroup=nil
+      waitFor("Checking aircraft")
+      return cb(data,missing)
+    end
     local p=pages[id]
     local function more()
       if not data[p.read] then missing[#missing+1]=p.name end
       read(i+1)
     end
     if id==16 and (not data[32] or data[32][6]~=1) then return more() end
-    waitFor("Reading "..p.name.."  "..i.."/"..#group)
+    ui.readGroup,dirty=i,true
     if i>4 then fc.optional=p.read end
     request(p.read,function(raw)
       local fields,err=p.decode(raw)
@@ -2106,6 +2115,7 @@ end
 local function checkReadback(job,index)
   local item=job[index]
   if not item then
+    if not fc.direct and not tele.recent then return reject("Flight status expired") end
     fc.writing=nil
     fc.uncertain=nil
     local reboot=false
@@ -2203,17 +2213,16 @@ local function apply(job,reviewed)
             local ok,why=backup.protect(fc.uid,fc.version,backupSlot(),records,records)
             before=nil
             if not ok then return sdFailure(why) end
-            -- The SD card can stall. In MSP-only mode get new evidence
-            -- after the backup, even if the previous sample still fits.
-            if fc.direct then
-              return checkUID(function() checkState(function()
-                request(item.p.write,function() sendNext(i+1) end,item.bytes)
-              end) end)
-            end
+            -- SD I/O can block the radio. Recheck the UID, profiles and
+            -- actual arm flags in both modes even if FM still says AIR*.
+            return checkUID(function() checkState(function()
+              request(item.p.write,function() sendNext(i+1) end,item.bytes)
+            end) end)
           end
           request(item.p.write,function() sendNext(i+1) end,item.bytes)
         else
           request(250,function()
+            waitFor("Waiting for the FC")
             fc.delay=getTime()+(demo.active and 0 or 150)
             fc.next=function()
               checkUID(function() checkState(function() checkReadback(job,1) end,afterSlot(job[#job])) end)
@@ -2306,7 +2315,7 @@ local function apply(job,reviewed)
       end
       before=records
       preflight(1)
-    end)
+    end,"Preparing backup")
   end)
 end
 local function benchHint()
@@ -2614,7 +2623,7 @@ function fc.reset(keepReply)
   ui.more=nil
   fc.cache,fc.optional,fc.failsafe=nil,nil,nil
   fc.singleReads=nil
-  fc.direct=nil
+  fc.direct,fc.sending=nil,nil
   if fc.writing then fc.uncertain,fc.lock=true,true end
   fc.ready,fc.pending,fc.next,fc.writing,fc.delay=false,nil,nil,nil,nil
   fc.uid,fc.slot,fc.version,fc.battery=nil,nil,nil,nil
@@ -2663,7 +2672,7 @@ end
 -- Start one GET in the same frame as the input or preceding response.
 -- Never push a SET early or drain a second response in this frame.
 function fc.startRead()
-  if not fc.pending or fc.writing or fc.delay then return end
+  if not fc.pending or fc.sending or fc.writing or fc.delay then return end
   local failed,_,why=bus.tick(getTime())
   if failed then return reject(why or "Unexpected reply") end
   if fc.direct and (fc.pending==150 or fc.pending==230) then fc.direct.started=bus.sentAt() end
@@ -2704,7 +2713,6 @@ function fc.tick(now)
   if tele.extended and fc.version and pages.api==46 then return flightLock() end
   if d then
     if state~="NO FM" or tele.seenFM then return flightLock() end
-    if d.sending and not recent(now) then return reject("Flight status expired") end
     if d.done then return end
     if d.valid and ui.view~="busy" then
       if now<d.checked then return reject("Clock changed") end
@@ -2754,9 +2762,15 @@ function fc.tick(now)
     identify(home)
     return fc.startRead()
   end
-  if not d and fc.writing and not tele.recent then return reject("Flight status expired") end
+  -- Require a fresh disarm sample for every outgoing fragment. Once the
+  -- entire packet is queued, only wait for its ACK. The bus still enforces
+  -- its timeout. Every subsequent SET needs a new UID and STATUS_EX.
+  if fc.sending and not recent(now) then return reject("Flight status expired") end
   if fc.delay then
     if now>=fc.delay then
+      -- A brief FM gap during flash programming must not abort the quiet
+      -- period. A lost link, expired mode or ARM still locks above.
+      if fc.writing and not d and not tele.recent then return end
       local done=fc.next
       fc.delay,fc.next=nil,nil
       done()
@@ -2765,6 +2779,12 @@ function fc.tick(now)
     return
   end
   local cmd,data,err,old,late=bus.tick(now)
+  if fc.sending then
+    if not fc.writing and (demo.active or bus.writeStarted()) then
+      fc.writing,dirty=true,true
+    end
+    if cmd or bus.sentAt() then fc.sending=nil end
+  end
   if fc.recovering and late and (old==150 or old==230) then
     if old==230 then
       if late[1]~=12 or late[14]~=#late-14 then return reject("Invalid combined reply") end
@@ -2805,7 +2825,6 @@ function fc.tick(now)
         VERSION.."   /   MSP "..cmd,"No settings sent.","Check the FC firmware options."})
     end
     if (not data and not optional) or cmd~=fc.pending or not cb then return reject(err or "Unexpected reply") end
-    if d then d.sending=nil end
     fc.next,fc.pending,fc.reply=nil,nil,cmd
     cb(data)
     fc.reply=nil
@@ -4209,6 +4228,9 @@ do
     if ui.progress then
       panel(38,117,floor(244*ui.progress/8),6,3,accent)
       textIn(8,134,304,31,"Initial sync  /  "..ui.progress.." of 8",sub,bold,0)
+    elseif ui.readGroup then
+      panel(38,117,floor(244*ui.readGroup/#group),6,3,accent)
+      textIn(8,134,304,31,"Settings  /  "..ui.readGroup.." of "..#group,sub,bold,0)
     else
       panel(38+floor(getTime()/2)%189,117,56,6,3,accent)
       textIn(8,134,304,31,demo.active and "Virtual aircraft" or fc.writing and "Keep power on. Do not arm." or "MSP  /  CRSF",sub,bold,0)
@@ -5248,6 +5270,9 @@ draw=function()
     if ui.progress then
       panel(100,156,35*ui.progress,6,3,accent)
       centered(240,182,"Initial sync   /   "..ui.progress.." of 8",sub,bold)
+    elseif ui.readGroup then
+      panel(100,156,floor(280*ui.readGroup/#group),6,3,accent)
+      centered(240,182,"Settings   /   "..ui.readGroup.." of "..#group,sub,bold)
     else
       panel(100+floor(getTime()/2)%211,156,70,6,3,accent)
       centered(240,182,demo.active and "Virtual aircraft" or fc.writing and "Keep power on. Do not arm." or "MSP   /   CRSF",sub,bold)
@@ -5954,7 +5979,7 @@ local function init()
   focus,dirty,controls=1,true,{}
   ui.craftName=unnamed
   ui.lastDraw,ui.state=-100,nil
-  ui.held=nil
+  ui.held,ui.tapGuard=nil,nil
   fc.blocked,fc.lock,fc.uncertain=nil,nil,nil
   fc.cold,fc.guard,fc.inFlight=true,nil,nil
   fc.attempted,fc.linkSince=nil,nil
@@ -5994,12 +6019,27 @@ local function run(event,touch)
   end
   -- Never send the tap that opened a page to its first control.
   if ui.view==old and event~=0 then
-    if dispatch(event,virtualTouch(touch))==1 then return 1 end
+    local t=virtualTouch(touch)
+    local tap=event==EVT_TOUCH_TAP and t
+    local g=ui.tapGuard
+    -- Review overlaps Save, and Save overlaps the preflight Cancel key.
+    -- Filter only rapid taps in the same spot across these transitions.
+    if not (tap and g and g.view==old and now>=g.at and now-g.at<25
+        and math.abs(t.x-g.x)<=18 and math.abs(t.y-g.y)<=18) then
+      if dispatch(event,t)==1 then return 1 end
+      if tap then
+        ui.tapGuard=nil
+        if old=="list" and ui.view=="dialog" and ui.dialog.go
+            or old=="dialog" and ui.view=="busy" then
+          ui.tapGuard={view=ui.view,at=now,x=t.x,y=t.y}
+        end
+      end
+    end
     if old=="home" and ui.view=="busy" then fc.startRead() end
   end
   local since=now-ui.lastDraw
   local needs=(ui.view=="flight" or ui.view=="status") and (since>=20 or ui.state~=tele.state)
-    or ui.view=="busy" and not ui.preview and not ui.progress and since>=10
+    or ui.view=="busy" and not ui.preview and not ui.progress and not ui.readGroup and since>=10
     or ui.view=="home" and (ui.state~=tele.state or since>=50 and (ui.v~=tele.v or ui.lq~=tele.lq))
   if dirty or needs or since<0 then
     if ui.view=="design" then design.draw() else draw() end

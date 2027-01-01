@@ -58,9 +58,10 @@ same(d,{0,1,46})
 assert(bus.send(250,{}))
 can=false
 assert(not bus.tick(10))
-assert(#sent==1)
+assert(#sent==1 and not bus.writeStarted() and not bus.sentAt())
 can=true
 assert(not bus.tick(11))
+assert(bus.writeStarted() and bus.sentAt()==11)
 assert(#sent==2 and sent[2][1] == 0x7C)
 same(sent[2][2], {0xC8,0xEA,0x31,0,250,250})
 rx({0xEA,0xC8,0xB9,1,250,1})
@@ -76,6 +77,7 @@ for len=0,192 do
   src[1]=99
   for i=1,#body,7 do
     assert(not bus.tick(i))
+    assert(bus.writeStarted() and (bus.sentAt()~=nil)==(i+6>=#body))
     assert(sent[#sent][1]==0x7C)
     local expected = {0xC8,0xEA,(i==1 and 0x30 or 0x20)+seq}
     seq=(seq+1)%16

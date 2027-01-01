@@ -47,6 +47,7 @@ python ports/demo_backend.py
 python ports/scale_check.py
 python ports/multiversion.py
 python ports/restore_all.py
+python ports/save_timing.py
 python ports/version_controls.py
 python ports/latency.py
 python ports/filters.py
@@ -69,6 +70,7 @@ python tests/widget.py
 - [Full restore tests](../ports/restore_all.lua) compare all 13 setting groups and 18 SD OSD elements before and after restoration. They check profile switching, receiver binding data, slider recalculation and rejection of incompatible VTX tables and voltage dividers. The new `V2_` files use the `ACRO2` header and separate aircraft, firmware, PID, rate and supported battery profiles. Older files stay on the card and are ignored.
 - [Version-specific controls](../ports/version_controls.lua) check wheel input on 560 combinations of firmware, board and theme, plus touch on 504 of them. These edit and cancel without writing.
 - [Latency tests](../ports/latency.py) replay 224 T22 screens and command traces on a 50 ms clock, using default responses and an additional 100 ms per reply. Times exclude physical RF, CPU, SD and flash delays. The optional `--baseline` reads a local previous build from `ports/out/before-optimization.lua`.
+- [Save timing tests](../ports/save_timing.lua) delay SET and EEPROM acknowledgements by 950 ms, interrupt FM updates during the flash wait and simulate a busy transmit queue. They check for a fresh UID and disarmed state after a slow SD write, block stale fragments, and verify that lost acknowledgements never trigger a second write. Touch tests repeat the Review and Save taps on overlapping controls.
 - Preload tests check the initial page requests, a read-only preview, changes made by another client before editing, and the fresh **Orig** baseline. They also cover an unavailable optional page, a brief link loss, a battery change with the radio on, and a new UID without a detectable link gap.
 - [Slow-link tests](../ports/slow.lua) delay Tuning, OSD and advanced PID reads by 1.1 seconds and status replies by 300 ms. The editor must wait for a fresh disarmed response. The same tests use a reordered VTX table, custom band names, a missing table and a table change between editing and saving. An indexed read uses CRSF 0x7A and the confirmed update uses the original numeric MSP 89 payload.
 - The filter regression uses the unmodified `dist/ESSENTUNE.lua` and native CRSF queues. It saves all four dynamic low-pass limits at zero, reopens the tool and verifies Original and Previous restores byte for byte on every board.

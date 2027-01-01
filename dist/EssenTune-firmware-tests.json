@@ -1,6 +1,6 @@
 {
   "environment": "EdgeTX 2.12.6 PC simulators, mock CRSF peer and virtual SD. No physical FC, RF or flash.",
-  "tool_sha256": "51cacfffe16bf724f1dc2ee2e5d746f0e77af8c753c30431fc28f42527cd360c",
+  "tool_sha256": "a5476b7a1b2d01ec651392b43449d7795c9958636de47f05d5088a31c656c0c4",
   "versions_in_connection_order": {
     "1.46": "4.5.1",
     "1.47": "2025.12.5",

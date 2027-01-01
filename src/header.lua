@@ -3,7 +3,7 @@
 -- EssenTune by kim2160. Independent color UI based on the Betaflight
 -- TX Lua Scripts 1.8.0 project and Betaflight. See NOTICE.md.
 -- https://github.com/kim2160/EssenTune
-local VERSION = "V1.2 Beta"  -- EssenTune display version. Independent of the FC firmware.
+local VERSION = "V1.2 Beta 2"  -- EssenTune display version. Independent of the FC firmware.
 local LOGO = "ACRO"  -- Default only. Choose any four A-Z letters in Appearance.
 local THEME = 1      -- Pulse. Hold ENT or tap the craft name for Appearance.
 
